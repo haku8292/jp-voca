@@ -69,6 +69,14 @@
     transform: translateX(-50%); background: var(--card); border: 1px solid var(--line);
     padding: 10px 16px; border-radius: 10px; font-size: 14px; display: none;
   }
+  /* 버전 표시: 초견 앱과 같은 오른쪽 아래, 같은 글꼴·크기·투명도 */
+  .ver {
+    position: fixed; right: 0; bottom: 0; z-index: 5;
+    padding: 14px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 6px) 24px;
+    font: 600 10px/1 ui-monospace, Menlo, monospace;
+    color: var(--text); opacity: .42; letter-spacing: .02em;
+    pointer-events: none;
+  }
 </style>
 </head>
 <body>
@@ -81,6 +89,7 @@
 
 <main id="list"></main>
 <div class="toast" id="toast"></div>
+<div class="ver" id="ver" aria-hidden="true">v0.1</div>
 
 <script src="words.js?v=3"></script>
 <script>
