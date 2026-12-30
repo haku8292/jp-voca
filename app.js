@@ -204,95 +204,113 @@
     return shuffle([correct, ...picks.slice(0, 3)]);
   }
 
-  /* ───────── 문제 ───────── */
+  /* ───────── 문제 ─────────
+     20문제를 한 화면에 세로로 전부 출제. 보기를 누르면 선택(활성) 표시, 다시 누르면 바꿀 수 있음.
+     맨 아래 "채점하기"로 한꺼번에 채점. */
   const SET_SIZE = 20;
-  let quiz = null;   // { items:[{key, choices, picked}], i, done }
+  let quiz = null;   // { items:[{key, choices, picked}], graded }
 
   function startQuiz() {
     const pool = shuffle(words).slice(0, Math.min(SET_SIZE, words.length));
-    quiz = { items: pool.map(w => ({ key: keyOf(w), choices: makeChoices(w), picked: null })), i: 0, done: false };
+    quiz = { items: pool.map(w => ({ key: keyOf(w), choices: makeChoices(w), picked: null })), graded: false };
     renderQuiz();
     window.scrollTo(0, 0);
   }
 
-  function renderQuiz() {
-    const el = $('view-quiz');
-    if (!quiz) {
-      el.innerHTML = `<div class="start">
-        <p>${Math.min(SET_SIZE, words.length)}문제 한 세트로 나와.<br>한자를 보고 맞는 요미가나를 4개 중에서 골라.<br>애매한 문제는 ☆ 즐겨찾기에 체크해둬.</p>
-        <button class="btn primary" id="startBtn">${Math.min(SET_SIZE, words.length)}문제 시작</button>
-      </div>`;
-      return;
-    }
-    if (quiz.done) { renderScore(); return; }
-
-    const it = quiz.items[quiz.i];
+  function qCard(it, n) {
     const w = byKey.get(it.key);
-    const answered = it.picked !== null;
-    const isOk = answered && it.picked === w.reading;
-
-    el.innerHTML = `
+    const g = quiz.graded;
+    const isOk = it.picked === w.reading;
+    return `<div class="qcard${g ? (isOk ? ' is-ok' : ' is-ng') : ''}" data-q="${n}">
       <div class="qtop">
-        <span>${quiz.i + 1} / ${quiz.items.length}</span>
-        <label class="fav"><input type="checkbox" id="favChk" ${fav.has(it.key) ? 'checked' : ''}>즐겨찾기</label>
+        <span class="qnum">${n + 1}${g ? `<b class="${isOk ? 'okc' : 'ngc'}">${isOk ? ' ○' : ' ×'}</b>` : ''}</span>
+        <label class="fav"><input type="checkbox" data-fav="${esc(it.key)}" ${fav.has(it.key) ? 'checked' : ''}>즐겨찾기</label>
       </div>
       <div class="qword">${esc(w.word)}</div>
       <div class="choices">
-        ${it.choices.map((c, n) => {
+        ${it.choices.map((c, i) => {
           let cls = '';
-          if (answered && c === w.reading) cls = 'ok';
-          else if (answered && c === it.picked) cls = 'ng';
-          return `<button data-n="${n}" class="${cls}" ${answered ? 'disabled' : ''}>${esc(c)}</button>`;
+          if (g && c === w.reading) cls = 'ok';
+          else if (g && c === it.picked) cls = 'ng';
+          else if (!g && c === it.picked) cls = 'sel';
+          return `<button data-n="${i}" class="${cls}" ${g ? 'disabled' : ''}>${esc(c)}</button>`;
         }).join('')}
       </div>
-      <div class="result ${answered ? 'show' : ''}">
-        ${answered ? `
-          <div class="verdict ${isOk ? 'ok' : 'ng'}">${isOk ? '정답!' : '오답'}</div>
-          <div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>
-          <button class="btn primary next" id="nextBtn">${quiz.i + 1 < quiz.items.length ? '다음 문제' : '결과 보기'}</button>` : ''}
-      </div>`;
+      ${g ? `<div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>` : ''}
+    </div>`;
   }
 
-  function renderScore() {
+  function renderQuiz() {
     const el = $('view-quiz');
+    const size = Math.min(SET_SIZE, words.length);
+    if (!quiz) {
+      el.innerHTML = `<div class="start">
+        <p>${size}문제가 한 화면에 세로로 나와.<br>한자를 보고 맞는 요미가나를 4개 중에서 누르고,<br>다 풀면 맨 아래 <b>채점하기</b>를 눌러.<br>애매한 문제는 즐겨찾기에 체크해둬.</p>
+        <button class="btn primary" id="startBtn">${size}문제 시작</button>
+      </div>`;
+      return;
+    }
     const total = quiz.items.length;
-    const misses = quiz.items.filter(it => it.picked !== byKey.get(it.key).reading);
-    el.innerHTML = `
-      <div class="score">${total - misses.length} / ${total}</div>
-      <p>${misses.length ? `틀린 ${misses.length}개는 오답노트에 들어갔어.` : '전부 맞혔어!'}</p>
-      ${misses.length ? `<div class="sub-h">이번에 틀린 단어</div><ul>${misses.map(it => noteRow(byKey.get(it.key), 'score')).join('')}</ul>` : ''}
-      <button class="btn primary next" id="startBtn">새 ${Math.min(SET_SIZE, words.length)}문제</button>`;
+    const answered = quiz.items.filter(it => it.picked !== null).length;
+    let head = '', foot = '';
+    if (quiz.graded) {
+      const ok = quiz.items.filter(it => it.picked === byKey.get(it.key).reading).length;
+      head = `<div class="score">${ok} / ${total}</div><p class="score-sub">${ok < total ? `틀린 ${total - ok}개는 오답노트에 들어갔어.` : '전부 맞혔어!'}</p>`;
+      foot = `<button class="btn primary next" id="startBtn">새 ${size}문제</button>`;
+    } else {
+      foot = `<button class="btn primary next" id="gradeBtn">채점하기 <span class="prog">(${answered} / ${total})</span></button>`;
+    }
+    el.innerHTML = head + quiz.items.map(qCard).join('') + foot;
+  }
+
+  function updateGradeBtn() {
+    const btn = $('gradeBtn');
+    if (!btn) return;
+    const answered = quiz.items.filter(it => it.picked !== null).length;
+    btn.querySelector('.prog').textContent = `(${answered} / ${quiz.items.length})`;
+    delete btn.dataset.armed;
+  }
+
+  function grade() {
+    quiz.graded = true;
+    $('toast').style.display = 'none';
+    const now = Date.now();
+    for (const it of quiz.items) {
+      if (it.picked !== byKey.get(it.key).reading) {
+        const prev = wrong[it.key] || { count: 0 };
+        wrong[it.key] = { count: prev.count + 1, last: now };
+      }
+    }
+    saveWrong();
+    renderQuiz();
+    window.scrollTo(0, 0);
   }
 
   $('view-quiz').addEventListener('click', e => {
-    if (e.target.id === 'startBtn') { startQuiz(); return; }
-    if (e.target.id === 'nextBtn') {
-      quiz.i++;
-      if (quiz.i >= quiz.items.length) quiz.done = true;
-      renderQuiz();
-      window.scrollTo(0, 0);
+    if (e.target.closest('#startBtn')) { startQuiz(); return; }
+    const gb = e.target.closest('#gradeBtn');
+    if (gb) {
+      const left = quiz.items.filter(it => it.picked === null).length;
+      if (left && !gb.dataset.armed) {
+        gb.dataset.armed = '1';
+        toast(`아직 ${left}문제 안 골랐어. 한 번 더 누르면 채점할게.`);
+        return;
+      }
+      grade();
       return;
     }
     const b = e.target.closest('.choices button');
-    if (b && quiz && !quiz.done) {
-      const it = quiz.items[quiz.i];
-      if (it.picked !== null) return;
+    if (b && quiz && !quiz.graded) {
+      const n = +b.closest('.qcard').dataset.q;
+      const it = quiz.items[n];
       it.picked = it.choices[+b.dataset.n];
-      const w = byKey.get(it.key);
-      if (it.picked !== w.reading) {
-        const prev = wrong[it.key] || { count: 0 };
-        wrong[it.key] = { count: prev.count + 1, last: Date.now() };
-        saveWrong();
-      }
-      renderQuiz();
-      return;
+      b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b));
+      updateGradeBtn();
     }
-    const s = e.target.closest('[data-star]');
-    if (s) toggleFav(s.dataset.star, s);
   });
   $('view-quiz').addEventListener('change', e => {
-    if (e.target.id !== 'favChk') return;
-    const k = quiz.items[quiz.i].key;
+    const k = e.target.dataset.fav;
+    if (!k) return;
     if (e.target.checked) fav.add(k); else fav.delete(k);
     saveFav();
   });
