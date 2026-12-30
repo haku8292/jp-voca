@@ -15,9 +15,9 @@ for k in kanji:
         for g in c.rm_groups:
             for r in g.on_readings: rs.append(kata2hira(r.value))
             for r in g.kun_readings:
-                # 오쿠리가나가 붙는 훈독(し.く 등)은 단독 읽기가 아니라서 제외, 접사 표시(あま-)는 떼고 사용
-                if '.' in r.value: continue
-                rs.append(r.value.replace('-', ''))
+                # 훈독은 오쿠리가나 앞 어간만 사용(み.る → み, 形見의 み), 접사 표시(あま-)는 떼고 사용
+                v = r.value.split('.')[0].replace('-', '')
+                if v: rs.append(v)
     rs = [r for r in dict.fromkeys(rs) if re.fullmatch(r'[ぁ-ゖー]+', r)]
     if not rs: missing.append(k)
     table[k] = rs
