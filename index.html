@@ -49,9 +49,17 @@
     padding: 10px 4px; border-bottom: 1px solid var(--line);
   }
   li input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--check); flex: none; }
-  .word { font-size: 22px; line-height: 1.6; flex: none; min-width: 4.5em; }
-  .word ruby { ruby-position: over; ruby-align: center; }
-  .word rt { font-size: 11px; color: var(--sub); letter-spacing: 0; }
+  .word { display: inline-flex; align-items: flex-end; flex: none; min-width: 130px; }
+  /* 한 칸 = 요미가나(위) + 한자(아래), 둘 다 가운데 정렬 */
+  .seg { display: inline-flex; flex-direction: column; align-items: center; }
+  .seg .rt {
+    font-size: 11px; line-height: 1.3; color: var(--sub);
+    letter-spacing: 0; white-space: nowrap;
+    padding: 0 0.5em; /* 양옆 반 칸씩 = 다음 요미가나와 한 칸 띄움 */
+  }
+  .seg .rb { font-size: 22px; line-height: 1.25; white-space: nowrap; }
+  /* 요미가나 없는 칸(오쿠리가나)은 여백 없이 붙임 */
+  .seg .rt:empty, .seg.okuri .rt { padding: 0; }
   .meaning { font-size: 15px; }
   .note { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
   li.done .word, li.done .meaning { opacity: 0.45; }
@@ -74,7 +82,7 @@
 <main id="list"></main>
 <div class="toast" id="toast"></div>
 
-<script src="words.js"></script>
+<script src="words.js?v=3"></script>
 <script>
 (() => {
   // 외움 체크 상태만 브라우저에 저장 (단어 자체는 words.js에 내장)
@@ -103,9 +111,11 @@
   // 한자마다 그 위에 요미가나 표시. ruby 정보가 없으면 단어 전체 위에 표시
   function rubyHtml(w) {
     const segs = Array.isArray(w.ruby) && w.ruby.length ? w.ruby : [[w.word, w.reading]];
-    return segs.map(s => s.length > 1 && s[1]
-      ? `<ruby>${esc(s[0])}<rt>${esc(s[1])}</rt></ruby>`
-      : `<span class="okuri">${esc(s[0])}</span>`).join('');
+    // <ruby>는 브라우저마다 배치가 달라서, 한자 단위 칸(위: 요미가나, 아래: 한자)으로 직접 그림
+    return segs.map(s => {
+      const rt = s.length > 1 && s[1] ? esc(s[1]) : '';
+      return `<span class="seg${rt ? '' : ' okuri'}"><span class="rt">${rt || '&nbsp;'}</span><span class="rb">${esc(s[0])}</span></span>`;
+    }).join('');
   }
 
   const words = (window.WORDS || []).map(w => ({ ...w }));
