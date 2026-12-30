@@ -231,9 +231,12 @@
   const SET_SIZE = 20;
   let quiz = null;   // { items:[{key, choices, picked}], graded }
 
-  function startQuiz() {
+  function newQuiz() {
     const pool = shuffle(words).slice(0, Math.min(SET_SIZE, words.length));
-    quiz = { items: pool.map(w => ({ key: keyOf(w), choices: makeChoices(w), picked: null })), graded: false };
+    return { items: pool.map(w => ({ key: keyOf(w), choices: makeChoices(w), picked: null })), graded: false };
+  }
+  function startQuiz() {
+    quiz = newQuiz();
     renderQuiz();
     window.scrollTo(0, 0);
   }
@@ -264,13 +267,9 @@
   function renderQuiz() {
     const el = $('view-quiz');
     const size = Math.min(SET_SIZE, words.length);
-    if (!quiz) {
-      el.innerHTML = `<div class="start">
-        <p>${size}문제가 한 화면에 세로로 나와.<br>한자를 보고 맞는 요미가나를 4개 중에서 누르고,<br>다 풀면 맨 아래 <b>채점하기</b>를 눌러.<br>애매한 문제는 즐겨찾기에 체크해둬.</p>
-        <button class="btn primary" id="startBtn">${size}문제 시작</button>
-      </div>`;
-      return;
-    }
+    if (!words.length) { el.innerHTML = '<div class="empty">단어가 없어.</div>'; return; }
+    // 문제 탭에 들어오면 시작 화면 없이 바로 출제
+    if (!quiz) quiz = newQuiz();
     const total = quiz.items.length;
     const answered = quiz.items.filter(it => it.picked !== null).length;
     let head = '', foot = '';
@@ -279,7 +278,8 @@
       head = `<div class="score">${ok} / ${total}</div><p class="score-sub">${ok < total ? `틀린 ${total - ok}개는 오답노트에 들어갔어.` : '전부 맞혔어!'}</p>`;
       foot = `<button class="btn primary next" id="startBtn">새 ${size}문제</button>`;
     } else {
-      foot = `<button class="btn primary next" id="gradeBtn">채점하기 <span class="prog">(${answered} / ${total})</span></button>`;
+      foot = `<button class="btn primary next" id="gradeBtn">채점하기 <span class="prog">(${answered} / ${total})</span></button>
+        <button class="btn next2" id="startBtn">새 ${size}문제</button>`;
     }
     el.innerHTML = head + quiz.items.map(qCard).join('') + foot;
   }
@@ -308,7 +308,19 @@
   }
 
   $('view-quiz').addEventListener('click', e => {
-    if (e.target.closest('#startBtn')) { startQuiz(); return; }
+    const sb = e.target.closest('#startBtn');
+    if (sb) {
+      const picked = quiz && !quiz.graded && quiz.items.some(it => it.picked !== null);
+      if (picked && !sb.dataset.armed) {
+        sb.dataset.armed = '1';
+        toast('지금 고른 답이 사라져. 한 번 더 누르면 새 문제로 바꿀게.');
+        setTimeout(() => { delete sb.dataset.armed; }, 3000);
+        return;
+      }
+      $('toast').style.display = 'none';
+      startQuiz();
+      return;
+    }
     const gb = e.target.closest('#gradeBtn');
     if (gb) {
       const left = quiz.items.filter(it => it.picked === null).length;
