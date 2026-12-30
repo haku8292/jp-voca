@@ -14,6 +14,9 @@
     --sub: #9aa3ad;
     --accent: #e8875a;
     --check: #5ab08a;
+    --ok: #4f9be8;
+    --ng: #e05a5a;
+    --star: #f2c14e;
   }
   * { box-sizing: border-box; }
   body {
@@ -27,28 +30,36 @@
     position: sticky; top: 0; z-index: 10;
     background: var(--bg);
     border-bottom: 1px solid var(--line);
-    padding: calc(env(safe-area-inset-top) + 12px) 16px 12px;
+    padding: calc(env(safe-area-inset-top) + 12px) 16px 0;
   }
   .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   h1 { font-size: 20px; margin: 0; }
   .count { color: var(--sub); font-size: 13px; }
-  .tools { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  button, .btn {
-    background: var(--card); color: var(--text);
-    border: 1px solid var(--line); border-radius: 10px;
-    padding: 8px 12px; font-size: 14px; cursor: pointer;
+  .tabs { display: flex; margin-top: 10px; }
+  .tabs button {
+    flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+    color: var(--sub); font-size: 15px; padding: 10px 0; cursor: pointer;
   }
-  button.primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
-  input[type=file] { display: none; }
-  main { padding: 8px 16px calc(env(safe-area-inset-bottom) + 24px); max-width: 720px; margin: 0 auto; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 700; }
+  button.btn {
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 16px; font-size: 15px; cursor: pointer;
+  }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 700; }
+  main { padding: 8px 16px calc(env(safe-area-inset-bottom) + 40px); max-width: 720px; margin: 0 auto; }
+  .view { display: none; }
+  .view.on { display: block; }
+
+  /* ── 단어장 ── */
   .cat { color: var(--accent); font-weight: 700; font-size: 15px; margin: 20px 0 6px; }
   .cat span { color: var(--sub); font-weight: 400; font-size: 13px; margin-left: 6px; }
   ul { list-style: none; margin: 0; padding: 0; }
-  li {
+  li.row {
     display: flex; align-items: center; gap: 12px;
     padding: 10px 4px; border-bottom: 1px solid var(--line);
   }
-  li input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--check); flex: none; }
+  li.row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--check); flex: none; }
   .word { display: inline-flex; align-items: flex-end; flex: none; min-width: 130px; }
   /* 한 칸 = 요미가나(위) + 한자(아래), 둘 다 가운데 정렬 */
   .seg { display: inline-flex; flex-direction: column; align-items: center; }
@@ -59,15 +70,53 @@
   }
   .seg .rb { font-size: 22px; line-height: 1.25; white-space: nowrap; }
   /* 요미가나 없는 칸(오쿠리가나)은 여백 없이 붙임 */
-  .seg .rt:empty, .seg.okuri .rt { padding: 0; }
-  .meaning { font-size: 15px; }
+  .seg.okuri .rt { padding: 0; }
+  .meaning { font-size: 15px; flex: 1; }
   .note { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
   li.done .word, li.done .meaning { opacity: 0.45; }
   .empty { text-align: center; color: var(--sub); padding: 60px 16px; line-height: 1.8; }
+
+  /* ── 문제 ── */
+  .start { text-align: center; padding: 48px 8px; }
+  .start p { color: var(--sub); line-height: 1.7; margin: 0 0 24px; }
+  .qtop { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 8px; color: var(--sub); font-size: 14px; }
+  .fav { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .fav input { width: 20px; height: 20px; accent-color: var(--star); }
+  .qword { text-align: center; font-size: 48px; padding: 36px 0 28px; letter-spacing: .04em; }
+  .choices { display: grid; gap: 10px; }
+  .choices button {
+    background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px; font-size: 20px; text-align: left; cursor: pointer;
+  }
+  .choices button.ok { border-color: var(--ok); background: rgba(79,155,232,.18); }
+  .choices button.ng { border-color: var(--ng); background: rgba(224,90,90,.18); }
+  .choices button:disabled { cursor: default; }
+  .result { margin-top: 18px; padding: 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); display: none; }
+  .result.show { display: block; }
+  .result .verdict { font-weight: 700; margin-bottom: 8px; }
+  .result .verdict.ok { color: var(--ok); }
+  .result .verdict.ng { color: var(--ng); }
+  .result .ans { display: flex; align-items: center; gap: 12px; }
+  .next { width: 100%; margin-top: 14px; }
+  .score { text-align: center; font-size: 40px; font-weight: 700; margin: 32px 0 4px; }
+  .score + p { text-align: center; color: var(--sub); margin: 0 0 20px; }
+  .sub-h { color: var(--sub); font-size: 14px; margin: 20px 0 4px; }
+
+  /* ── 오답노트 ── */
+  .seg-ctl { display: flex; gap: 8px; margin: 16px 0 4px; }
+  .seg-ctl button {
+    flex: 1; background: var(--card); color: var(--sub); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; font-size: 14px; cursor: pointer;
+  }
+  .seg-ctl button.on { color: #111; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  .badge { color: var(--ng); font-size: 12px; white-space: nowrap; }
+  .icon-btn { background: none; border: 0; color: var(--sub); font-size: 18px; padding: 6px; cursor: pointer; flex: none; }
+  .star-btn { color: var(--star); }
+
   .toast {
     position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px);
     transform: translateX(-50%); background: var(--card); border: 1px solid var(--line);
-    padding: 10px 16px; border-radius: 10px; font-size: 14px; display: none;
+    padding: 10px 16px; border-radius: 10px; font-size: 14px; display: none; z-index: 20;
   }
   /* 버전 표시: 초견 앱과 같은 오른쪽 아래, 같은 글꼴·크기·투명도 */
   .ver {
@@ -85,96 +134,24 @@
     <h1>JP Voca</h1>
     <div class="count" id="count"></div>
   </div>
+  <nav class="tabs">
+    <button data-tab="list" class="on">단어장</button>
+    <button data-tab="quiz">문제</button>
+    <button data-tab="note">오답노트</button>
+  </nav>
 </header>
 
-<main id="list"></main>
+<main>
+  <section class="view on" id="view-list"></section>
+  <section class="view" id="view-quiz"></section>
+  <section class="view" id="view-note"></section>
+</main>
+
 <div class="toast" id="toast"></div>
-<div class="ver" id="ver" aria-hidden="true">v0.1</div>
+<div class="ver" id="ver" aria-hidden="true">v0.2</div>
 
-<script src="words.js?v=3"></script>
-<script>
-(() => {
-  // 외움 체크 상태만 브라우저에 저장 (단어 자체는 words.js에 내장)
-  const KEY = 'jpvoca.checked.v1';
-  const listEl = document.getElementById('list');
-  const countEl = document.getElementById('count');
-  const toastEl = document.getElementById('toast');
-
-  function loadChecked() {
-    try { return new Set(JSON.parse(localStorage.getItem(KEY)) || []); }
-    catch (e) { return new Set(); }
-  }
-  function saveChecked() {
-    try { localStorage.setItem(KEY, JSON.stringify([...checked])); }
-    catch (e) { toast('체크 저장에 실패했어.'); }
-  }
-  function toast(msg) {
-    toastEl.textContent = msg;
-    toastEl.style.display = 'block';
-    clearTimeout(toast.t);
-    toast.t = setTimeout(() => { toastEl.style.display = 'none'; }, 2200);
-  }
-  const keyOf = w => w.word + '|' + w.reading;
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-  // 한자마다 그 위에 요미가나 표시. ruby 정보가 없으면 단어 전체 위에 표시
-  function rubyHtml(w) {
-    const segs = Array.isArray(w.ruby) && w.ruby.length ? w.ruby : [[w.word, w.reading]];
-    // <ruby>는 브라우저마다 배치가 달라서, 한자 단위 칸(위: 요미가나, 아래: 한자)으로 직접 그림
-    return segs.map(s => {
-      const rt = s.length > 1 && s[1] ? esc(s[1]) : '';
-      return `<span class="seg${rt ? '' : ' okuri'}"><span class="rt">${rt || '&nbsp;'}</span><span class="rb">${esc(s[0])}</span></span>`;
-    }).join('');
-  }
-
-  const words = (window.WORDS || []).map(w => ({ ...w }));
-  const checked = loadChecked();
-  words.forEach(w => { w.checked = checked.has(keyOf(w)); });
-
-  function render() {
-    const done = words.filter(w => w.checked).length;
-    countEl.textContent = words.length ? `${done} / ${words.length}` : '';
-
-    if (!words.length) {
-      listEl.innerHTML = '<div class="empty">단어 데이터를 불러오지 못했어.</div>';
-      return;
-    }
-
-    const groups = new Map();
-    words.forEach((w, i) => {
-      const c = w.category || '기타';
-      if (!groups.has(c)) groups.set(c, []);
-      groups.get(c).push(i);
-    });
-
-    let html = '';
-    for (const [cat, idxs] of groups) {
-      html += `<div class="cat">${esc(cat)}<span>${idxs.length}</span></div><ul>`;
-      for (const i of idxs) {
-        const w = words[i];
-        html += `<li class="${w.checked ? 'done' : ''}">
-          <input type="checkbox" data-i="${i}" ${w.checked ? 'checked' : ''} aria-label="외움 표시">
-          <span class="word">${rubyHtml(w)}</span>
-          <div class="meaning">${esc(w.meaning)}${w.note ? `<span class="note">${esc(w.note)}</span>` : ''}</div>
-        </li>`;
-      }
-      html += '</ul>';
-    }
-    listEl.innerHTML = html;
-  }
-
-  listEl.addEventListener('change', e => {
-    const i = e.target.dataset.i;
-    if (i === undefined) return;
-    const w = words[i];
-    w.checked = e.target.checked;
-    if (w.checked) checked.add(keyOf(w)); else checked.delete(keyOf(w));
-    saveChecked();
-    render();
-  });
-
-  render();
-})();
-</script>
+<script src="words.js?v=4"></script>
+<script src="kanji.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

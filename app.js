@@ -1,0 +1,348 @@
+(() => {
+  'use strict';
+
+  /* ───────── 공통 ───────── */
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const keyOf = w => w.word + '|' + w.reading;
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => { t.style.display = 'none'; }, 2200);
+  }
+
+  // 브라우저 저장 (실패해도 앱은 계속 동작)
+  const store = {
+    get(k, def) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? def; } catch (e) { return def; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('저장에 실패했어.'); } }
+  };
+  const K_CHECK = 'jpvoca.checked.v1';
+  const K_WRONG = 'jpvoca.wrong.v1';   // { key: { count, last } }
+  const K_FAV = 'jpvoca.fav.v1';       // [key]
+
+  const words = (window.WORDS || []).map(w => ({ ...w }));
+  const byKey = new Map(words.map(w => [keyOf(w), w]));
+  const checked = new Set(store.get(K_CHECK, []));
+  let wrong = store.get(K_WRONG, {});
+  const fav = new Set(store.get(K_FAV, []));
+
+  const saveWrong = () => store.set(K_WRONG, wrong);
+  const saveFav = () => store.set(K_FAV, [...fav]);
+
+  function segsOf(w) {
+    return Array.isArray(w.ruby) && w.ruby.length ? w.ruby : [[w.word, w.reading]];
+  }
+
+  // 한자마다 그 위 가운데에 요미가나 (한 칸 = 위: 요미가나, 아래: 한자)
+  function rubyHtml(w) {
+    return segsOf(w).map(s => {
+      const rt = s.length > 1 && s[1] ? esc(s[1]) : '';
+      return `<span class="seg${rt ? '' : ' okuri'}"><span class="rt">${rt || '&nbsp;'}</span><span class="rb">${esc(s[0])}</span></span>`;
+    }).join('');
+  }
+
+  /* ───────── 탭 ───────── */
+  let tab = 'list';
+  document.querySelector('.tabs').addEventListener('click', e => {
+    const b = e.target.closest('button[data-tab]');
+    if (!b) return;
+    tab = b.dataset.tab;
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + tab));
+    renderCount();
+    if (tab === 'note') renderNote();
+    if (tab === 'quiz') renderQuiz();
+    window.scrollTo(0, 0);
+  });
+
+  function renderCount() {
+    const done = words.filter(w => checked.has(keyOf(w))).length;
+    $('count').textContent = tab === 'list' && words.length ? `${done} / ${words.length}` : '';
+  }
+
+  /* ───────── 단어장 ───────── */
+  function renderList() {
+    const el = $('view-list');
+    if (!words.length) { el.innerHTML = '<div class="empty">단어 데이터를 불러오지 못했어.</div>'; return; }
+    const groups = new Map();
+    words.forEach(w => {
+      const c = w.category || '기타';
+      if (!groups.has(c)) groups.set(c, []);
+      groups.get(c).push(w);
+    });
+    let html = '';
+    for (const [cat, ws] of groups) {
+      html += `<div class="cat">${esc(cat)}<span>${ws.length}</span></div><ul>`;
+      for (const w of ws) {
+        const k = keyOf(w), on = checked.has(k);
+        html += `<li class="row${on ? ' done' : ''}">
+          <input type="checkbox" data-k="${esc(k)}" ${on ? 'checked' : ''} aria-label="외움 표시">
+          <span class="word">${rubyHtml(w)}</span>
+          <div class="meaning">${esc(w.meaning)}${w.note ? `<span class="note">${esc(w.note)}</span>` : ''}</div>
+        </li>`;
+      }
+      html += '</ul>';
+    }
+    el.innerHTML = html;
+    renderCount();
+  }
+  $('view-list').addEventListener('change', e => {
+    const k = e.target.dataset.k;
+    if (!k) return;
+    if (e.target.checked) checked.add(k); else checked.delete(k);
+    store.set(K_CHECK, [...checked]);
+    e.target.closest('li').classList.toggle('done', e.target.checked);
+    renderCount();
+  });
+
+  /* ───────── 보기 생성 ─────────
+     규칙 2: 요미가나 탁음 유무를 바꾼 보기 (せいげつ ↔ せいけつ, ひじ ↔ ひし)
+     규칙 3: 한자의 다른 읽기(음독·훈독)로 바꾼 보기 (かたみ → かたけん / かたげん)  */
+  const VOICED = { か:'が',き:'ぎ',く:'ぐ',け:'げ',こ:'ご',さ:'ざ',し:'じ',す:'ず',せ:'ぜ',そ:'ぞ',
+                   た:'だ',ち:'じ',つ:'ず',て:'で',と:'ど',は:'ば',ひ:'び',ふ:'ぶ',へ:'べ',ほ:'ぼ' };
+  const HANDAKU = { は:'ぱ',ひ:'ぴ',ふ:'ぷ',へ:'ぺ',ほ:'ぽ' };
+  const UNVOICED = {};
+  for (const [u, v] of Object.entries(VOICED)) if (!UNVOICED[v]) UNVOICED[v] = u;
+  Object.assign(UNVOICED, { ぢ:'ち', づ:'つ' });
+  for (const [u, p] of Object.entries(HANDAKU)) UNVOICED[p] = u;
+
+  // 한 글자의 탁음/반탁음 짝
+  function voicePairs(c) {
+    const base = UNVOICED[c] || c;
+    const set = new Set([base]);
+    if (VOICED[base]) set.add(VOICED[base]);
+    if (HANDAKU[base]) set.add(HANDAKU[base]);
+    if (!set.has(c) || set.size < 2) return [];
+    set.delete(c);
+    return [...set];
+  }
+  // 문자열의 각 글자를 하나씩 탁음 바꿈
+  function voiceVariants(s) {
+    const out = [];
+    [...s].forEach((c, i) => {
+      for (const v of voicePairs(c)) out.push(s.slice(0, i) + v + s.slice(i + 1));
+    });
+    return out;
+  }
+  // 첫 글자만 탁음 바꿈 (연탁 위치)
+  function firstVoiceVariants(s) {
+    return s ? voicePairs(s[0]).map(v => v + s.slice(1)) : [];
+  }
+
+  // 한자(또는 숙자훈 묶음)의 다른 읽기
+  function altReadings(base, current) {
+    const chars = [...base].filter(c => window.KANJI && window.KANJI[c]);
+    if (!chars.length) return [];
+    let combos = [''];
+    for (const c of [...base]) {
+      const rs = (window.KANJI[c] || []).slice(0, 4);
+      if (!rs.length) return [];
+      const next = [];
+      for (const p of combos) for (const r of rs) if (next.length < 24) next.push(p + r);
+      combos = next;
+    }
+    const maxLen = current.length + 2;
+    return [...new Set(combos)].filter(r => r !== current && r.length <= maxLen);
+  }
+
+  function makeChoices(w) {
+    const segs = segsOf(w);
+    const correct = w.reading;
+    const join = (i, r) => segs.map((s, j) => j === i ? r : (s[1] || s[0])).join('');
+    const voice = new Set(), alt = new Set();
+
+    segs.forEach((s, i) => {
+      if (!(s.length > 1 && s[1])) return;              // 오쿠리가나는 그대로
+      for (const v of voiceVariants(s[1])) voice.add(join(i, v));
+      for (const a of altReadings(s[0], s[1])) {
+        alt.add(join(i, a));
+        if (i > 0) for (const v of firstVoiceVariants(a)) alt.add(join(i, v));   // かたけん → かたげん
+      }
+    });
+    voice.delete(correct); alt.delete(correct);
+
+    // 탁음 보기와 다른 읽기 보기를 번갈아 골라 3개
+    const vs = shuffle([...voice]), as = shuffle([...alt].filter(x => !voice.has(x)));
+    const picks = [];
+    let turn = Math.random() < 0.5;
+    while (picks.length < 3 && (vs.length || as.length)) {
+      const src = (turn && vs.length) || !as.length ? vs : as;
+      const c = src.shift();
+      if (!picks.includes(c)) picks.push(c);
+      turn = !turn;
+    }
+
+    // 부족할 때: 장음 넣고 빼기 → 다른 단어의 읽기 순으로 채움
+    if (picks.length < 3) {
+      const extra = [];
+      segs.forEach((s, i) => {
+        if (!(s.length > 1 && s[1])) return;
+        const r = s[1];
+        if (r.endsWith('う')) extra.push(join(i, r.slice(0, -1)));
+        else if (/[おこそとのほもよろごぞどぼぽょ]$/.test(r)) extra.push(join(i, r + 'う'));
+        if (r.length > 1 && /^[かきくけこさしすせそたちつてとぱぴぷぺぽ]/.test(r.slice(1))) extra.push(join(i, r[0] + 'っ' + r.slice(1)));
+      });
+      for (const c of shuffle(extra)) if (picks.length < 3 && c !== correct && !picks.includes(c)) picks.push(c);
+    }
+    if (picks.length < 3) {
+      for (const o of shuffle(words)) {
+        if (picks.length >= 3) break;
+        if (o.reading !== correct && !picks.includes(o.reading)) picks.push(o.reading);
+      }
+    }
+    return shuffle([correct, ...picks.slice(0, 3)]);
+  }
+
+  /* ───────── 문제 ───────── */
+  const SET_SIZE = 20;
+  let quiz = null;   // { items:[{key, choices, picked}], i, done }
+
+  function startQuiz() {
+    const pool = shuffle(words).slice(0, Math.min(SET_SIZE, words.length));
+    quiz = { items: pool.map(w => ({ key: keyOf(w), choices: makeChoices(w), picked: null })), i: 0, done: false };
+    renderQuiz();
+    window.scrollTo(0, 0);
+  }
+
+  function renderQuiz() {
+    const el = $('view-quiz');
+    if (!quiz) {
+      el.innerHTML = `<div class="start">
+        <p>${Math.min(SET_SIZE, words.length)}문제 한 세트로 나와.<br>한자를 보고 맞는 요미가나를 4개 중에서 골라.<br>애매한 문제는 ☆ 즐겨찾기에 체크해둬.</p>
+        <button class="btn primary" id="startBtn">${Math.min(SET_SIZE, words.length)}문제 시작</button>
+      </div>`;
+      return;
+    }
+    if (quiz.done) { renderScore(); return; }
+
+    const it = quiz.items[quiz.i];
+    const w = byKey.get(it.key);
+    const answered = it.picked !== null;
+    const isOk = answered && it.picked === w.reading;
+
+    el.innerHTML = `
+      <div class="qtop">
+        <span>${quiz.i + 1} / ${quiz.items.length}</span>
+        <label class="fav"><input type="checkbox" id="favChk" ${fav.has(it.key) ? 'checked' : ''}>즐겨찾기</label>
+      </div>
+      <div class="qword">${esc(w.word)}</div>
+      <div class="choices">
+        ${it.choices.map((c, n) => {
+          let cls = '';
+          if (answered && c === w.reading) cls = 'ok';
+          else if (answered && c === it.picked) cls = 'ng';
+          return `<button data-n="${n}" class="${cls}" ${answered ? 'disabled' : ''}>${esc(c)}</button>`;
+        }).join('')}
+      </div>
+      <div class="result ${answered ? 'show' : ''}">
+        ${answered ? `
+          <div class="verdict ${isOk ? 'ok' : 'ng'}">${isOk ? '정답!' : '오답'}</div>
+          <div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>
+          <button class="btn primary next" id="nextBtn">${quiz.i + 1 < quiz.items.length ? '다음 문제' : '결과 보기'}</button>` : ''}
+      </div>`;
+  }
+
+  function renderScore() {
+    const el = $('view-quiz');
+    const total = quiz.items.length;
+    const misses = quiz.items.filter(it => it.picked !== byKey.get(it.key).reading);
+    el.innerHTML = `
+      <div class="score">${total - misses.length} / ${total}</div>
+      <p>${misses.length ? `틀린 ${misses.length}개는 오답노트에 들어갔어.` : '전부 맞혔어!'}</p>
+      ${misses.length ? `<div class="sub-h">이번에 틀린 단어</div><ul>${misses.map(it => noteRow(byKey.get(it.key), 'score')).join('')}</ul>` : ''}
+      <button class="btn primary next" id="startBtn">새 ${Math.min(SET_SIZE, words.length)}문제</button>`;
+  }
+
+  $('view-quiz').addEventListener('click', e => {
+    if (e.target.id === 'startBtn') { startQuiz(); return; }
+    if (e.target.id === 'nextBtn') {
+      quiz.i++;
+      if (quiz.i >= quiz.items.length) quiz.done = true;
+      renderQuiz();
+      window.scrollTo(0, 0);
+      return;
+    }
+    const b = e.target.closest('.choices button');
+    if (b && quiz && !quiz.done) {
+      const it = quiz.items[quiz.i];
+      if (it.picked !== null) return;
+      it.picked = it.choices[+b.dataset.n];
+      const w = byKey.get(it.key);
+      if (it.picked !== w.reading) {
+        const prev = wrong[it.key] || { count: 0 };
+        wrong[it.key] = { count: prev.count + 1, last: Date.now() };
+        saveWrong();
+      }
+      renderQuiz();
+      return;
+    }
+    const s = e.target.closest('[data-star]');
+    if (s) toggleFav(s.dataset.star, s);
+  });
+  $('view-quiz').addEventListener('change', e => {
+    if (e.target.id !== 'favChk') return;
+    const k = quiz.items[quiz.i].key;
+    if (e.target.checked) fav.add(k); else fav.delete(k);
+    saveFav();
+  });
+
+  /* ───────── 오답노트 ───────── */
+  let noteMode = 'wrong';
+
+  function noteRow(w, mode) {
+    const k = keyOf(w);
+    const cnt = wrong[k] ? wrong[k].count : 0;
+    const right = mode === 'wrong'
+      ? `<button class="icon-btn" data-del="${esc(k)}" aria-label="오답노트에서 빼기">✕</button>`
+      : `<button class="icon-btn star-btn" data-star="${esc(k)}" aria-label="즐겨찾기">${fav.has(k) ? '★' : '☆'}</button>`;
+    return `<li class="row">
+      <span class="word">${rubyHtml(w)}</span>
+      <div class="meaning">${esc(w.meaning)}</div>
+      ${cnt ? `<span class="badge">× ${cnt}</span>` : ''}
+      ${right}
+    </li>`;
+  }
+
+  function renderNote() {
+    const el = $('view-note');
+    const wrongList = Object.entries(wrong)
+      .filter(([k]) => byKey.has(k))
+      .sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last)
+      .map(([k]) => byKey.get(k));
+    const favList = words.filter(w => fav.has(keyOf(w)));
+    const list = noteMode === 'wrong' ? wrongList : favList;
+    el.innerHTML = `
+      <div class="seg-ctl">
+        <button data-mode="wrong" class="${noteMode === 'wrong' ? 'on' : ''}">틀린 단어 ${wrongList.length}</button>
+        <button data-mode="fav" class="${noteMode === 'fav' ? 'on' : ''}">즐겨찾기 ${favList.length}</button>
+      </div>
+      ${list.length ? `<ul>${list.map(w => noteRow(w, noteMode)).join('')}</ul>`
+        : `<div class="empty">${noteMode === 'wrong' ? '아직 틀린 단어가 없어.' : '즐겨찾기한 단어가 없어.<br>문제 화면에서 ☆ 즐겨찾기에 체크하면 여기 모여.'}</div>`}`;
+  }
+
+  function toggleFav(k, btn) {
+    if (fav.has(k)) fav.delete(k); else fav.add(k);
+    saveFav();
+    if (btn) btn.textContent = fav.has(k) ? '★' : '☆';
+  }
+
+  $('view-note').addEventListener('click', e => {
+    const m = e.target.closest('[data-mode]');
+    if (m) { noteMode = m.dataset.mode; renderNote(); return; }
+    const d = e.target.closest('[data-del]');
+    if (d) { delete wrong[d.dataset.del]; saveWrong(); renderNote(); return; }
+    const s = e.target.closest('[data-star]');
+    if (s) { toggleFav(s.dataset.star, s); renderNote(); }
+  });
+
+  /* ───────── 시작 ───────── */
+  renderList();
+  renderQuiz();
+
+  // 테스트용
+  window.__jpvoca = { makeChoices, words };
+})();
