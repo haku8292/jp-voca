@@ -50,7 +50,8 @@
   }
   li input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--check); flex: none; }
   .word { font-size: 22px; line-height: 1.6; flex: none; min-width: 4.5em; }
-  .word rt { font-size: 11px; color: var(--sub); }
+  .word ruby { ruby-position: over; ruby-align: center; }
+  .word rt { font-size: 11px; color: var(--sub); letter-spacing: 0; }
   .meaning { font-size: 15px; }
   .note { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
   li.done .word, li.done .meaning { opacity: 0.45; }
@@ -99,6 +100,14 @@
   const keyOf = w => w.word + '|' + w.reading;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+  // 한자마다 그 위에 요미가나 표시. ruby 정보가 없으면 단어 전체 위에 표시
+  function rubyHtml(w) {
+    const segs = Array.isArray(w.ruby) && w.ruby.length ? w.ruby : [[w.word, w.reading]];
+    return segs.map(s => s.length > 1 && s[1]
+      ? `<ruby>${esc(s[0])}<rt>${esc(s[1])}</rt></ruby>`
+      : `<span class="okuri">${esc(s[0])}</span>`).join('');
+  }
+
   const words = (window.WORDS || []).map(w => ({ ...w }));
   const checked = loadChecked();
   words.forEach(w => { w.checked = checked.has(keyOf(w)); });
@@ -126,7 +135,7 @@
         const w = words[i];
         html += `<li class="${w.checked ? 'done' : ''}">
           <input type="checkbox" data-i="${i}" ${w.checked ? 'checked' : ''} aria-label="외움 표시">
-          <ruby class="word">${esc(w.word)}<rt>${esc(w.reading)}</rt></ruby>
+          <span class="word">${rubyHtml(w)}</span>
           <div class="meaning">${esc(w.meaning)}${w.note ? `<span class="note">${esc(w.note)}</span>` : ''}</div>
         </li>`;
       }
