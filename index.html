@@ -68,31 +68,27 @@
     <h1>JP Voca</h1>
     <div class="count" id="count"></div>
   </div>
-  <div class="tools">
-    <label class="btn primary" for="importFile">단어 불러오기</label>
-    <input type="file" id="importFile" accept=".json,application/json">
-    <button id="exportBtn">백업 내보내기</button>
-    <button id="clearBtn">전체 삭제</button>
-  </div>
 </header>
 
 <main id="list"></main>
 <div class="toast" id="toast"></div>
 
+<script src="words.js"></script>
 <script>
 (() => {
-  const KEY = 'jpvoca.v1';
+  // 외움 체크 상태만 브라우저에 저장 (단어 자체는 words.js에 내장)
+  const KEY = 'jpvoca.checked.v1';
   const listEl = document.getElementById('list');
   const countEl = document.getElementById('count');
   const toastEl = document.getElementById('toast');
 
-  function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || { words: [] }; }
-    catch (e) { return { words: [] }; }
+  function loadChecked() {
+    try { return new Set(JSON.parse(localStorage.getItem(KEY)) || []); }
+    catch (e) { return new Set(); }
   }
-  function save(data) {
-    try { localStorage.setItem(KEY, JSON.stringify(data)); }
-    catch (e) { toast('저장에 실패했어. 브라우저 저장 공간을 확인해줘.'); }
+  function saveChecked() {
+    try { localStorage.setItem(KEY, JSON.stringify([...checked])); }
+    catch (e) { toast('체크 저장에 실패했어.'); }
   }
   function toast(msg) {
     toastEl.textContent = msg;
@@ -103,15 +99,16 @@
   const keyOf = w => w.word + '|' + w.reading;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-  let data = load();
+  const words = (window.WORDS || []).map(w => ({ ...w }));
+  const checked = loadChecked();
+  words.forEach(w => { w.checked = checked.has(keyOf(w)); });
 
   function render() {
-    const words = data.words;
     const done = words.filter(w => w.checked).length;
     countEl.textContent = words.length ? `${done} / ${words.length}` : '';
 
     if (!words.length) {
-      listEl.innerHTML = '<div class="empty">아직 단어가 없어.<br>위의 <b>단어 불러오기</b>로 단어 파일(.json)을 선택해줘.</div>';
+      listEl.innerHTML = '<div class="empty">단어 데이터를 불러오지 못했어.</div>';
       return;
     }
 
@@ -141,61 +138,11 @@
   listEl.addEventListener('change', e => {
     const i = e.target.dataset.i;
     if (i === undefined) return;
-    data.words[i].checked = e.target.checked;
-    save(data);
+    const w = words[i];
+    w.checked = e.target.checked;
+    if (w.checked) checked.add(keyOf(w)); else checked.delete(keyOf(w));
+    saveChecked();
     render();
-  });
-
-  document.getElementById('importFile').addEventListener('change', async e => {
-    const file = e.target.files[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const json = JSON.parse(await file.text());
-      const incoming = Array.isArray(json) ? json : json.words;
-      if (!Array.isArray(incoming)) throw new Error('format');
-      const existing = new Set(data.words.map(keyOf));
-      let added = 0;
-      for (const w of incoming) {
-        if (!w || !w.word) continue;
-        if (existing.has(keyOf(w))) continue;
-        data.words.push({ ...w, checked: !!w.checked });
-        existing.add(keyOf(w));
-        added++;
-      }
-      save(data);
-      render();
-      toast(`${added}개 추가했어 (중복 ${incoming.length - added}개 제외)`);
-    } catch (err) {
-      toast('파일을 읽지 못했어. 단어 파일(.json)이 맞는지 확인해줘.');
-    }
-  });
-
-  document.getElementById('exportBtn').addEventListener('click', () => {
-    if (!data.words.length) { toast('내보낼 단어가 없어.'); return; }
-    const blob = new Blob([JSON.stringify({ version: 1, words: data.words }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `jp-voca-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  });
-
-  document.getElementById('clearBtn').addEventListener('click', () => {
-    if (!data.words.length) return;
-    const btn = document.getElementById('clearBtn');
-    if (btn.dataset.armed) {
-      data = { words: [] };
-      save(data);
-      render();
-      delete btn.dataset.armed;
-      btn.textContent = '전체 삭제';
-      toast('전부 삭제했어.');
-    } else {
-      btn.dataset.armed = '1';
-      btn.textContent = '한 번 더 누르면 삭제';
-      setTimeout(() => { delete btn.dataset.armed; btn.textContent = '전체 삭제'; }, 3000);
-    }
   });
 
   render();
