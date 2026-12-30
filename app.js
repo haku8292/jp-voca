@@ -65,6 +65,7 @@
   }
 
   /* ───────── 단어장 ───────── */
+  const openCats = new Set();   // 펼친 카테고리 (앱을 열면 항상 전부 접힌 상태)
   function renderList() {
     const el = $('view-list');
     if (!words.length) { el.innerHTML = '<div class="empty">단어 데이터를 불러오지 못했어.</div>'; return; }
@@ -76,7 +77,10 @@
     });
     let html = '';
     for (const [cat, ws] of groups) {
-      html += `<div class="cat">${esc(cat)}<span>${ws.length}</span></div><ul>`;
+      const open = openCats.has(cat);
+      const done = ws.filter(w => checked.has(keyOf(w))).length;
+      html += `<button class="cat${open ? ' open' : ''}" data-cat="${esc(cat)}" aria-expanded="${open}">
+        <i class="arrow">▶</i>${esc(cat)}<span>${done ? done + ' / ' : ''}${ws.length}</span></button><ul class="grp"${open ? '' : ' hidden'}>`;
       for (const w of ws) {
         const k = keyOf(w), on = checked.has(k);
         html += `<li class="row${on ? ' done' : ''}">
@@ -90,12 +94,29 @@
     el.innerHTML = html;
     renderCount();
   }
+  $('view-list').addEventListener('click', e => {
+    const b = e.target.closest('button.cat');
+    if (!b) return;
+    const cat = b.dataset.cat;
+    const open = !openCats.has(cat);
+    if (open) openCats.add(cat); else openCats.delete(cat);
+    b.classList.toggle('open', open);
+    b.setAttribute('aria-expanded', open);
+    b.nextElementSibling.hidden = !open;
+  });
   $('view-list').addEventListener('change', e => {
     const k = e.target.dataset.k;
     if (!k) return;
     if (e.target.checked) checked.add(k); else checked.delete(k);
     store.set(K_CHECK, [...checked]);
     e.target.closest('li').classList.toggle('done', e.target.checked);
+    // 카테고리 머리의 외운 개수 갱신
+    const ul = e.target.closest('ul.grp'), head = ul && ul.previousElementSibling;
+    if (head) {
+      const ws = words.filter(w => (w.category || '기타') === head.dataset.cat);
+      const done = ws.filter(w => checked.has(keyOf(w))).length;
+      head.querySelector('span').textContent = (done ? done + ' / ' : '') + ws.length;
+    }
     renderCount();
   });
 

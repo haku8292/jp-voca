@@ -52,8 +52,19 @@
   .view.on { display: block; }
 
   /* ── 단어장 ── */
-  .cat { color: var(--accent); font-weight: 700; font-size: 15px; margin: 20px 0 6px; }
-  .cat span { color: var(--sub); font-weight: 400; font-size: 13px; margin-left: 6px; }
+  /* 카테고리 머리: 눌러서 접고 펴기 */
+  .cat {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    color: var(--accent); font-weight: 700; font-size: 16px; text-align: left;
+    padding: 14px 14px; margin: 10px 0 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .cat span { color: var(--sub); font-weight: 400; font-size: 13px; margin-left: auto; }
+  .cat .arrow { font-style: normal; font-size: 11px; color: var(--sub); transition: transform .15s; }
+  .cat.open .arrow { transform: rotate(90deg); }
+  .cat.open { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  ul.grp { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; padding: 0 10px; }
+  ul.grp li.row:last-child { border-bottom: 0; }
   ul { list-style: none; margin: 0; padding: 0; }
   li.row {
     display: flex; align-items: center; gap: 12px;
@@ -151,10 +162,10 @@
 </main>
 
 <div class="toast" id="toast"></div>
-<div class="ver" id="ver" aria-hidden="true">v0.4</div>
+<div class="ver" id="ver" aria-hidden="true">v0.5</div>
 
-<script src="words.js?v=6"></script>
-<script src="kanji.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="words.js?v=7"></script>
+<script src="kanji.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
