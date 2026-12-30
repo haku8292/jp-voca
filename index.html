@@ -128,6 +128,28 @@
   .icon-btn { background: none; border: 0; color: var(--sub); font-size: 18px; padding: 6px; cursor: pointer; flex: none; }
   .star-btn { color: var(--star); }
 
+  /* 스와이프 행: 왼쪽으로 밀면 뒤의 빨간 '삭제'가 드러남 */
+  .hint { color: var(--sub); font-size: 12px; margin: 10px 2px 2px; }
+  li.swipe { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .swipe-bg {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end;
+    padding-right: 22px; background: #5a2626; color: #fff; font-weight: 700; font-size: 14px;
+  }
+  li.swipe.armed .swipe-bg { background: var(--ng); }
+  .swipe-row {
+    position: relative; display: flex; align-items: center; gap: 12px;
+    padding: 10px 4px; background: var(--bg); transition: transform .2s ease;
+  }
+  .modal-back {
+    position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.55);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .modal { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; width: 100%; max-width: 320px; }
+  .modal p { margin: 0 0 18px; line-height: 1.6; }
+  .modal-btns { display: flex; gap: 10px; }
+  .modal-btns .btn { flex: 1; }
+  button.btn.danger { background: var(--ng); border-color: var(--ng); color: #fff; font-weight: 700; }
+
   .toast {
     position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px);
     transform: translateX(-50%); background: var(--card); border: 1px solid var(--line);
@@ -163,10 +185,10 @@
 </main>
 
 <div class="toast" id="toast"></div>
-<div class="ver" id="ver" aria-hidden="true">v0.6</div>
+<div class="ver" id="ver" aria-hidden="true">v0.7</div>
 
-<script src="words.js?v=8"></script>
-<script src="kanji.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="words.js?v=9"></script>
+<script src="kanji.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

@@ -351,17 +351,17 @@
   /* ───────── 오답노트 ───────── */
   let noteMode = 'wrong';
 
-  function noteRow(w, mode) {
+  // 오른쪽 버튼 없이, 왼쪽으로 밀면 뒤에 '삭제'가 드러나고 확인 팝업 → OK로 삭제
+  function noteRow(w) {
     const k = keyOf(w);
     const cnt = wrong[k] ? wrong[k].count : 0;
-    const right = mode === 'wrong'
-      ? `<button class="icon-btn" data-del="${esc(k)}" aria-label="오답노트에서 빼기">✕</button>`
-      : `<button class="icon-btn star-btn" data-star="${esc(k)}" aria-label="즐겨찾기">${fav.has(k) ? '★' : '☆'}</button>`;
-    return `<li class="row">
-      <span class="word">${rubyHtml(w)}</span>
-      <div class="meaning">${esc(w.meaning)}</div>
-      ${cnt ? `<span class="badge">× ${cnt}</span>` : ''}
-      ${right}
+    return `<li class="swipe" data-key="${esc(k)}">
+      <div class="swipe-bg">삭제</div>
+      <div class="swipe-row">
+        <span class="word">${rubyHtml(w)}</span>
+        <div class="meaning">${esc(w.meaning)}</div>
+        ${cnt ? `<span class="badge">× ${cnt}</span>` : ''}
+      </div>
     </li>`;
   }
 
@@ -378,7 +378,7 @@
         <button data-mode="wrong" class="${noteMode === 'wrong' ? 'on' : ''}">틀린 단어 ${wrongList.length}</button>
         <button data-mode="fav" class="${noteMode === 'fav' ? 'on' : ''}">즐겨찾기 ${favList.length}</button>
       </div>
-      ${list.length ? `<ul>${list.map(w => noteRow(w, noteMode)).join('')}</ul>`
+      ${list.length ? `<p class="hint">왼쪽으로 밀면 ${noteMode === 'wrong' ? '오답노트' : '즐겨찾기'}에서 뺄 수 있어.</p><ul>${list.map(w => noteRow(w)).join('')}</ul>`
         : `<div class="empty">${noteMode === 'wrong' ? '아직 틀린 단어가 없어.' : '즐겨찾기한 단어가 없어.<br>문제 화면에서 ☆ 즐겨찾기에 체크하면 여기 모여.'}</div>`}`;
   }
 
@@ -390,12 +390,80 @@
 
   $('view-note').addEventListener('click', e => {
     const m = e.target.closest('[data-mode]');
-    if (m) { noteMode = m.dataset.mode; renderNote(); return; }
-    const d = e.target.closest('[data-del]');
-    if (d) { delete wrong[d.dataset.del]; saveWrong(); renderNote(); return; }
-    const s = e.target.closest('[data-star]');
-    if (s) { toggleFav(s.dataset.star, s); renderNote(); }
+    if (m) { noteMode = m.dataset.mode; renderNote(); }
   });
+
+  // 왼쪽 스와이프 (Pointer Events: 아이폰 사파리·안드로이드·PC 공통)
+  const SWIPE_OPEN = 80;    // 이만큼 밀면 삭제 확인
+  let sw = null;            // { li, row, x0, y0, dx, dir }
+  const view = $('view-note');
+  view.addEventListener('pointerdown', e => {
+    const li = e.target.closest('li.swipe');
+    if (!li || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    sw = { li, row: li.querySelector('.swipe-row'), x0: e.clientX, y0: e.clientY, dx: 0, dir: null, id: e.pointerId };
+    sw.row.style.transition = 'none';
+  });
+  view.addEventListener('pointermove', e => {
+    if (!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.x0, dy = e.clientY - sw.y0;
+    if (!sw.dir) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      sw.dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+      if (sw.dir === 'h') { try { sw.li.setPointerCapture(e.pointerId); } catch (_) {} }
+    }
+    if (sw.dir !== 'h') return;
+    sw.dx = Math.max(-140, Math.min(0, dx));
+    sw.row.style.transform = `translateX(${sw.dx}px)`;
+    sw.li.classList.toggle('armed', sw.dx <= -SWIPE_OPEN);
+  });
+  function endSwipe(e) {
+    if (!sw || (e && e.pointerId !== sw.id)) return;
+    const cur = sw; sw = null;
+    cur.row.style.transition = '';
+    if (cur.dir === 'h' && cur.dx <= -SWIPE_OPEN) {
+      cur.row.style.transform = `translateX(-${SWIPE_OPEN}px)`;
+      askDelete(cur.li);
+    } else {
+      cur.row.style.transform = '';
+      cur.li.classList.remove('armed');
+    }
+  }
+  view.addEventListener('pointerup', endSwipe);
+  view.addEventListener('pointercancel', endSwipe);
+
+  function askDelete(li) {
+    const w = byKey.get(li.dataset.key);
+    const where = noteMode === 'wrong' ? '오답노트' : '즐겨찾기';
+    confirmBox(`「${w ? w.word : ''}」를 ${where}에서 삭제할까?`, ok => {
+      if (ok) {
+        const k = li.dataset.key;
+        if (noteMode === 'wrong') { delete wrong[k]; saveWrong(); }
+        else { fav.delete(k); saveFav(); }
+        renderNote();
+      } else {
+        const row = li.querySelector('.swipe-row');
+        row.style.transform = '';
+        li.classList.remove('armed');
+      }
+    });
+  }
+
+  // 확인 팝업 (브라우저 기본 confirm 대신 앱 안에서 띄움)
+  function confirmBox(msg, cb) {
+    const back = document.createElement('div');
+    back.className = 'modal-back';
+    back.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
+      <p>${esc(msg)}</p>
+      <div class="modal-btns"><button class="btn" data-a="0">취소</button><button class="btn danger" data-a="1">OK</button></div>
+    </div>`;
+    document.body.appendChild(back);
+    back.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]');
+      if (!b && e.target !== back) return;
+      back.remove();
+      cb(!!b && b.dataset.a === '1');
+    });
+  }
 
   /* ───────── 시작 ───────── */
   renderList();
