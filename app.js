@@ -165,9 +165,16 @@
     });
     voice.delete(correct); alt.delete(correct);
 
-    // 탁음 보기와 다른 읽기 보기를 번갈아 골라 3개
-    const vs = shuffle([...voice]), as = shuffle([...alt].filter(x => !voice.has(x)));
-    const picks = [];
+    // 규칙 4: 작은 ょ로 끝나는 한자 읽기는 바로 뒤에 う를 붙인 보기 (ばしょ → ばしょう, きょねん → きょうねん)
+    const longYo = [];
+    segs.forEach((s, i) => {
+      if (s.length > 1 && s[1] && s[1].endsWith('ょ')) longYo.push(join(i, s[1] + 'う'));
+    });
+
+    // 장음 보기를 먼저 넣고, 나머지는 탁음 보기와 다른 읽기 보기를 번갈아 골라 3개
+    const picks = shuffle([...new Set(longYo)].filter(x => x !== correct)).slice(0, 2);
+    const vs = shuffle([...voice].filter(x => !picks.includes(x)));
+    const as = shuffle([...alt].filter(x => !voice.has(x) && !picks.includes(x)));
     let turn = Math.random() < 0.5;
     while (picks.length < 3 && (vs.length || as.length)) {
       const src = (turn && vs.length) || !as.length ? vs : as;
