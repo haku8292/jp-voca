@@ -231,9 +231,26 @@
   const SET_SIZE = 20;
   let quiz = null;   // { items:[{key, choices, picked}], graded }
 
+  // 출제 순서 덱: 전체 단어를 섞어 두고 앞에서부터 20개씩 꺼냄.
+  // 한 바퀴(전체)를 다 돌기 전에는 같은 단어가 다시 안 나옴. 앱을 닫아도 이어짐.
+  const K_DECK = 'jpvoca.deck.v1';
+  function takeFromDeck(n) {
+    let deck = store.get(K_DECK, []).filter(k => byKey.has(k));
+    const out = [];
+    while (out.length < n) {
+      if (!deck.length) {
+        // 한 바퀴 끝 → 새로 섞되, 이번 세트에 이미 뽑힌 단어는 빼고 섞음
+        deck = shuffle(words.map(keyOf).filter(k => !out.includes(k)));
+        if (!deck.length) break;
+      }
+      out.push(deck.shift());
+    }
+    store.set(K_DECK, deck);
+    return out;
+  }
   function newQuiz() {
-    const pool = shuffle(words).slice(0, Math.min(SET_SIZE, words.length));
-    return { items: pool.map(w => ({ key: keyOf(w), choices: makeChoices(w), picked: null })), graded: false };
+    const keys = takeFromDeck(Math.min(SET_SIZE, words.length));
+    return { items: keys.map(k => ({ key: k, choices: makeChoices(byKey.get(k)), picked: null })), graded: false };
   }
   function startQuiz() {
     quiz = newQuiz();
@@ -467,7 +484,7 @@
 
   /* ───────── 시작 ───────── */
   renderList();
-  renderQuiz();
+  // 문제는 문제 탭에 처음 들어올 때 만듦 (앱만 열어도 덱이 줄지 않게)
 
   // 테스트용
   window.__jpvoca = { makeChoices, words };
