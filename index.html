@@ -142,7 +142,11 @@
   /* 오답노트 카드 */
   ul.note-list li.swipe { border: 1px solid var(--line); border-radius: 12px; margin-top: 12px; }
   .swipe-row.note-card { display: block; padding: 10px 12px 12px; }
-  .note-top { display: flex; justify-content: flex-end; }
+  .note-top { display: flex; justify-content: space-between; align-items: center; }
+  .part-tag { font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+  /* 즐겨찾기 별 토글 (문제 카드 오른쪽 위) */
+  .star { background: none; border: 0; padding: 2px 4px; font-size: 24px; line-height: 1; color: var(--sub); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .star.on { color: var(--star); }
   .note-card .qword { font-size: 30px; padding: 4px 0 6px; }
   .note-card .qsent { font-size: 17px; padding: 4px 0 6px; }
   .qcard .fix { margin-top: 10px; font-size: 16px; }
@@ -230,11 +234,11 @@
 </main>
 
 <div class="toast" id="toast"></div>
-<div class="ver" id="ver" aria-hidden="true">v1.8</div>
+<div class="ver" id="ver" aria-hidden="true">v1.9</div>
 
-<script src="words.js?v=20"></script>
-<script src="kanji.js?v=20"></script>
-<script src="cloze.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="words.js?v=21"></script>
+<script src="kanji.js?v=21"></script>
+<script src="cloze.js?v=21"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

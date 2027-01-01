@@ -39,8 +39,11 @@
     }
     store.set(K_WRONG, wrong);
   }
-  // 즐겨찾기 기능은 없앰 — 남아 있던 저장값도 정리
-  try { localStorage.removeItem('jpvoca.fav.v1'); } catch (e) {}
+  try { localStorage.removeItem('jpvoca.fav.v1'); } catch (e) {}   // 예전(단어만 저장하던) 즐겨찾기 정리
+  // 즐겨찾기: { '파트|단어키': { part, key, q(문제 그대로), t } }
+  const K_FAV = 'jpvoca.fav.v2';
+  const fav = store.get(K_FAV, {});
+  const saveFav = () => store.set(K_FAV, fav);
 
   const saveWrong = () => store.set(K_WRONG, wrong);
 
@@ -497,7 +500,7 @@
     const done = it.picked !== null;
     const isOk = it.picked === it.answer;
     return `<div class="qcard${done ? (isOk ? ' is-ok' : ' is-ng') : ''}" data-q="${n}">
-      <div class="qtop"><span class="qnum">${n + 1}${done ? `<b class="${isOk ? 'okc' : 'ngc'}">${isOk ? ' ○' : ' ×'}</b>` : ''}</span></div>
+      <div class="qtop"><span class="qnum">${n + 1}${done ? `<b class="${isOk ? 'okc' : 'ngc'}">${isOk ? ' ○' : ' ×'}</b>` : ''}</span>${starHtml(PART_OF[mode], it.key)}</div>
       ${questionHtml(it, w, done)}
       ${choicesHtml(it, done)}
       ${done ? explainHtml(it, w) : ''}
@@ -523,7 +526,7 @@
       `<button data-qmode="${k}" class="${k === mode ? 'on' : ''}">${v.label}</button>`).join('')}</div>`;
     if (!M.words.length) { el.innerHTML = switcher + '<div class="empty">출제할 단어가 없어.</div>'; return; }
     if (!quizzes[mode]) quizzes[mode] = newQuiz(mode);        // 탭에 들어오면 시작 화면 없이 바로 출제
-    el.innerHTML = switcher + `<p class="hint">${M.sub} — ${M.guide}</p>` + quizzes[mode].items.map(qCard).join('') + footHtml();
+    el.innerHTML = switcher + quizzes[mode].items.map(qCard).join('') + footHtml();
   }
 
   function answer(n, choice) {
@@ -546,6 +549,13 @@
       return;
     }
     if (e.target.closest('#startBtn')) { startQuiz(); return; }
+    const st = e.target.closest('.star');
+    if (st) {
+      const it = quizzes[mode].items[+st.closest('.qcard').dataset.q];
+      toggleFav(PART_OF[mode], it.key, it);
+      st.outerHTML = starHtml(PART_OF[mode], it.key);
+      return;
+    }
     const b = e.target.closest('.choices button');
     if (b && !b.disabled) {
       const n = +b.closest('.qcard').dataset.q;
@@ -554,68 +564,100 @@
   });
 
   /* ───────── 오답노트 ─────────
-     파트5·6·7로 나눠서 틀린 문제를 그대로(문제 모양 + 해설) 보관. 같은 단어를 또 틀리면 횟수만 늘고 문제는 최신 것으로.
-     행을 왼쪽으로 밀면 확인 팝업 → OK로 삭제. */
+     탭: 파트5·6·7(틀린 문제) + 즐겨찾기. 문제를 그대로 보관해서 문제 탭과 똑같이 다시 풀 수 있음.
+     같은 문제를 또 틀리면 횟수만 늘고 문제는 최신 것으로. 행을 왼쪽으로 밀면 확인 팝업 → OK로 삭제. */
   let noteMode = 'p5';
-  const NOTE_PARTS = { p5: '파트5', p6: '파트6', p7: '파트7' };
+  const NOTE_TABS = { p5: '파트5', p6: '파트6', p7: '파트7', fav: '즐겨찾기' };
 
+  const snapshot = it => { const q = { ...it }; delete q.key; delete q.picked; return q; };
   function addWrong(part, it) {
     const box = wrong[part] || (wrong[part] = {});
     const prev = box[it.key] || { count: 0 };
-    const q = { ...it };
-    delete q.key;
-    box[it.key] = { count: prev.count + 1, last: Date.now(), q };
+    box[it.key] = { count: prev.count + 1, last: Date.now(), q: snapshot(it) };
     saveWrong();
   }
 
-  // 오답노트에서 다시 푼 답 (이번에 앱을 켜 있는 동안만 기억 — 다시 열면 또 풀 수 있게 초기화)
+  // 즐겨찾기 별 (문제 카드 오른쪽 위)
+  const favId = (part, key) => part + '|' + key;
+  function starHtml(part, key) {
+    const on = !!fav[favId(part, key)];
+    return `<button class="star${on ? ' on' : ''}" data-part="${part}" aria-pressed="${on}" aria-label="즐겨찾기">${on ? '★' : '☆'}</button>`;
+  }
+  function toggleFav(part, key, it) {
+    const id = favId(part, key);
+    if (fav[id]) delete fav[id];
+    else fav[id] = { part, key, q: snapshot(it), t: Date.now() };
+    saveFav();
+  }
+
+  // 오답노트에서 다시 푼 답 (앱을 켜 있는 동안만 기억 — 다시 열면 또 풀 수 있게 초기화)
   const retry = {};
-  function noteItemHtml(part, key, rec) {
+  // 목록 한 줄: tab=지금 탭, part=문제가 나온 파트, rec={q, count?}
+  function noteItemHtml(tab, part, key, rec) {
     const w = byKey.get(key);
+    const rid = tab + '|' + part + '|' + key;
     let body;
     if (rec.q) {
-      const it = { ...rec.q, key, picked: retry[part + '|' + key] ?? null };
+      const it = { ...rec.q, key, picked: retry[rid] ?? null };
       const done = it.picked !== null;
       body = `${questionHtml(it, w, done)}${choicesHtml(it, done)}${done ? explainHtml(it, w) : ''}`;
     } else {
       // 예전 버전에서 옮겨 온 기록(문제 모양이 없음): 단어와 뜻만
       body = `<div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>`;
     }
-    return `<li class="swipe" data-key="${esc(key)}">
+    const left = tab === 'fav' ? `<span class="part-tag">${NOTE_TABS[part]}</span>` : (rec.count ? `<span class="badge">× ${rec.count}</span>` : '<span></span>');
+    return `<li class="swipe" data-key="${esc(key)}" data-part="${part}">
       <div class="swipe-bg">삭제</div>
       <div class="swipe-row note-card">
-        <div class="note-top"><span class="badge">× ${rec.count}</span></div>
+        <div class="note-top">${left}${rec.q ? starHtml(part, key) : ''}</div>
         ${body}
       </div>
     </li>`;
   }
 
+  function noteEntries(tab) {
+    if (tab === 'fav') return Object.values(fav).filter(f => byKey.has(f.key)).sort((a, b) => b.t - a.t)
+      .map(f => ({ part: f.part, key: f.key, rec: f }));
+    return Object.entries(wrong[tab] || {}).filter(([key]) => byKey.has(key))
+      .sort((a, b) => b[1].last - a[1].last).map(([key, rec]) => ({ part: tab, key, rec }));
+  }
+
   function renderNote() {
     const el = $('view-note');
-    const list = k => Object.entries(wrong[k] || {}).filter(([key]) => byKey.has(key))
-      .sort((a, b) => b[1].last - a[1].last);
-    const cur = list(noteMode);
+    const cur = noteEntries(noteMode);
     el.innerHTML = `
-      <div class="seg-ctl">${Object.entries(NOTE_PARTS).map(([k, v]) =>
-        `<button data-mode="${k}" class="${k === noteMode ? 'on' : ''}">${v}<span class="cnt">${list(k).length}</span></button>`).join('')}</div>
+      <div class="seg-ctl">${Object.entries(NOTE_TABS).map(([k, v]) =>
+        `<button data-mode="${k}" class="${k === noteMode ? 'on' : ''}">${v}</button>`).join('')}</div>
       ${cur.length
-        ? `<p class="hint">최근에 틀린 순. 문제 탭처럼 다시 풀 수 있고, 또 틀리면 횟수가 늘어나. 왼쪽으로 밀면 오답노트에서 뺄 수 있어.</p><ul class="note-list">${cur.map(([k, r]) => noteItemHtml(noteMode, k, r)).join('')}</ul>`
-        : `<div class="empty">${NOTE_PARTS[noteMode]}에서 틀린 문제가 아직 없어.</div>`}`;
+        ? `<ul class="note-list">${cur.map(x => noteItemHtml(noteMode, x.part, x.key, x.rec)).join('')}</ul>`
+        : `<div class="empty">${noteMode === 'fav' ? '즐겨찾기한 문제가 없어.' : '틀린 문제가 없어.'}</div>`}`;
   }
+
+  const recOf = (tab, part, key) => tab === 'fav' ? fav[favId(part, key)] : (wrong[tab] || {})[key];
 
   $('view-note').addEventListener('click', e => {
     const m = e.target.closest('[data-mode]');
     if (m) { noteMode = m.dataset.mode; renderNote(); return; }
-    // 오답노트에서 다시 풀기: 문제 탭과 똑같이 누르면 바로 정답·해설. 또 틀리면 횟수가 늘어남
+    const li = e.target.closest('li.swipe');
+    if (!li) return;
+    const key = li.dataset.key, part = li.dataset.part;
+    // 별: 즐겨찾기 켜고 끄기 (즐겨찾기 탭에서 끄면 목록에서 빠짐)
+    const st = e.target.closest('.star');
+    if (st) {
+      const rec = recOf(noteMode, part, key);
+      if (rec && rec.q) toggleFav(part, key, { ...rec.q, key });
+      if (noteMode === 'fav') renderNote(); else st.outerHTML = starHtml(part, key);
+      return;
+    }
+    // 다시 풀기: 문제 탭과 똑같이 누르면 바로 정답·해설. 틀리면 그 파트 오답노트에 기록(횟수 +1)
     const b = e.target.closest('.choices button');
     if (b && !b.disabled) {
-      const li = b.closest('li.swipe'), key = li.dataset.key;
-      const rec = wrong[noteMode] && wrong[noteMode][key];
+      const rec = recOf(noteMode, part, key);
       if (!rec || !rec.q) return;
       const picked = rec.q.choices[+b.dataset.n];
-      retry[noteMode + '|' + key] = picked;
-      if (picked !== rec.q.answer) { rec.count += 1; rec.last = Date.now(); saveWrong(); }
-      li.outerHTML = noteItemHtml(noteMode, key, rec);
+      retry[noteMode + '|' + part + '|' + key] = picked;
+      if (picked !== rec.q.answer) addWrong(part, { ...rec.q, key });
+      li.outerHTML = noteItemHtml(noteMode, part, key, recOf(noteMode, part, key) || rec);
     }
   });
 
@@ -625,7 +667,7 @@
   const view = $('view-note');
   view.addEventListener('pointerdown', e => {
     const li = e.target.closest('li.swipe');
-    if (!li || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('.choices button')) return;
+    if (!li || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('.choices button, .star')) return;
     sw = { li, row: li.querySelector('.swipe-row'), x0: e.clientX, y0: e.clientY, dx: 0, dir: null, id: e.pointerId };
     sw.row.style.transition = 'none';
   });
@@ -658,11 +700,11 @@
   view.addEventListener('pointercancel', endSwipe);
 
   function askDelete(li) {
-    const k = li.dataset.key, w = byKey.get(k);
-    confirmBox(`「${w ? w.word : ''}」 문제를 오답노트 ${NOTE_PARTS[noteMode]}에서 삭제할까?`, ok => {
+    const k = li.dataset.key, part = li.dataset.part, w = byKey.get(k);
+    confirmBox(`「${w ? w.word : ''}」 문제를 ${NOTE_TABS[noteMode]}에서 삭제할까?`, ok => {
       if (ok) {
-        if (wrong[noteMode]) delete wrong[noteMode][k];
-        saveWrong();
+        if (noteMode === 'fav') { delete fav[favId(part, k)]; saveFav(); }
+        else { if (wrong[noteMode]) delete wrong[noteMode][k]; saveWrong(); }
         renderNote();
       } else {
         li.querySelector('.swipe-row').style.transform = '';
