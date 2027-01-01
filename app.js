@@ -226,52 +226,95 @@
   }
 
   /* ───────── 문제 ─────────
-     20문제를 한 화면에 세로로 전부 출제. 보기를 누르면 선택(활성) 표시, 다시 누르면 바꿀 수 있음.
+     두 가지 모드:
+       read  : 한자 읽기 (파트5형) — 한자를 보고 요미가나 고르기. 관용구·복합동사는 제외
+       cloze : 관용구·복합동사 (파트7 공란메우기형) — 예문 빈칸에 들어갈 말 고르기 (cloze.js)
+     20문제를 한 화면에 세로로 출제. 보기를 누르면 선택(활성) 표시, 다시 누르면 바꿀 수 있음.
      맨 아래 "채점하기"로 한꺼번에 채점. */
   const SET_SIZE = 20;
-  let quiz = null;   // { items:[{key, choices, picked}], graded }
+  const CLOZE_CATS = new Set(['숙어, 관용구', '복합동사']);
+  const CLOZE = window.CLOZE || {};
+  // 한자 읽기를 묻는 문제라서, 히라가나로만 된 단어는 출제에서 뺌
+  const hasKanjiReading = w => segsOf(w).some(s => s.length > 1 && s[1] && /[\u4e00-\u9fff々]/.test(s[0]));
 
-  // 출제 순서 덱: 전체 단어를 섞어 두고 앞에서부터 20개씩 꺼냄.
-  // 한 바퀴(전체)를 다 돌기 전에는 같은 단어가 다시 안 나옴. 앱을 닫아도 이어짐.
-  const K_DECK = 'jpvoca.deck.v1';
-  function takeFromDeck(n) {
-    let deck = store.get(K_DECK, []).filter(k => byKey.has(k));
+  const MODES = {
+    read: {
+      label: '한자 읽기',
+      words: words.filter(w => !CLOZE_CATS.has(w.category) && hasKanjiReading(w)),
+      deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
+      make(w) { const choices = makeChoices(w); return { answer: w.reading, choices }; }
+    },
+    cloze: {
+      label: '관용구·복합동사',
+      words: words.filter(w => CLOZE_CATS.has(w.category) && CLOZE[w.word]),
+      deckKey: 'jpvoca.deck.cloze.v1', seenKey: 'jpvoca.seen.cloze.v1',
+      make(w) { const c = CLOZE[w.word]; return { answer: c.a, choices: shuffle([c.a, ...c.d]), sentence: c.s }; }
+    }
+  };
+  for (const m of Object.values(MODES)) m.keys = new Set(m.words.map(keyOf));
+  let mode = 'read';
+  const quizzes = { read: null, cloze: null };   // 모드마다 풀던 세트를 따로 기억
+
+  // 출제 순서 덱: 단어를 섞어 두고 앞에서부터 20개씩 꺼냄. 한 바퀴 돌기 전에는 중복 없음.
+  // 이번 바퀴에서 나온 단어는 seen에 기록, 새로 추가된 단어는 남은 순서에 섞어 넣음. 앱을 닫아도 이어짐.
+  function takeFromDeck(m, n) {
+    const M = MODES[m];
+    let deck = store.get(M.deckKey, []).filter(k => M.keys.has(k));
+    let seen = new Set(store.get(M.seenKey, []).filter(k => M.keys.has(k)));
+    if (deck.length || seen.size) {
+      const known = new Set([...deck, ...seen]);
+      const fresh = M.words.map(keyOf).filter(k => !known.has(k));
+      if (fresh.length) deck = shuffle(deck.concat(fresh));
+    }
     const out = [];
     while (out.length < n) {
       if (!deck.length) {
-        // 한 바퀴 끝 → 새로 섞되, 이번 세트에 이미 뽑힌 단어는 빼고 섞음
-        deck = shuffle(words.map(keyOf).filter(k => !out.includes(k)));
+        seen = new Set(out);
+        deck = shuffle(M.words.map(keyOf).filter(k => !out.includes(k)));
         if (!deck.length) break;
       }
-      out.push(deck.shift());
+      const k = deck.shift();
+      out.push(k); seen.add(k);
     }
-    store.set(K_DECK, deck);
+    store.set(M.deckKey, deck);
+    store.set(M.seenKey, [...seen]);
     return out;
   }
-  function newQuiz() {
-    const keys = takeFromDeck(Math.min(SET_SIZE, words.length));
-    return { items: keys.map(k => ({ key: k, choices: makeChoices(byKey.get(k)), picked: null })), graded: false };
+  function newQuiz(m) {
+    const M = MODES[m];
+    const keys = takeFromDeck(m, Math.min(SET_SIZE, M.words.length));
+    return { items: keys.map(k => ({ key: k, ...M.make(byKey.get(k)), picked: null })), graded: false };
   }
   function startQuiz() {
-    quiz = newQuiz();
+    quizzes[mode] = newQuiz(mode);
     renderQuiz();
     window.scrollTo(0, 0);
   }
 
+  // 빈칸 문장: 채점 전엔 （　）, 채점 후엔 정답을 넣어서 표시
+  function sentenceHtml(it, filled) {
+    const [pre, post] = it.sentence.split('（　）');
+    return esc(pre) + (filled ? `<u class="fill">${esc(it.answer)}</u>` : '<span class="blank">（　　）</span>') + esc(post);
+  }
+
   function qCard(it, n) {
+    const quiz = quizzes[mode];
     const w = byKey.get(it.key);
     const g = quiz.graded;
-    const isOk = it.picked === w.reading;
+    const isOk = it.picked === it.answer;
+    const body = it.sentence
+      ? `<div class="qsent">${sentenceHtml(it, g)}</div>`
+      : `<div class="qword">${esc(w.word)}</div>`;
     return `<div class="qcard${g ? (isOk ? ' is-ok' : ' is-ng') : ''}" data-q="${n}">
       <div class="qtop">
         <span class="qnum">${n + 1}${g ? `<b class="${isOk ? 'okc' : 'ngc'}">${isOk ? ' ○' : ' ×'}</b>` : ''}</span>
         <label class="fav"><input type="checkbox" data-fav="${esc(it.key)}" ${fav.has(it.key) ? 'checked' : ''}>즐겨찾기</label>
       </div>
-      <div class="qword">${esc(w.word)}</div>
-      <div class="choices">
+      ${body}
+      <div class="choices${it.sentence ? ' long' : ''}">
         ${it.choices.map((c, i) => {
           let cls = '';
-          if (g && c === w.reading) cls = 'ok';
+          if (g && c === it.answer) cls = 'ok';
           else if (g && c === it.picked) cls = 'ng';
           else if (!g && c === it.picked) cls = 'sel';
           return `<button data-n="${i}" class="${cls}" ${g ? 'disabled' : ''}>${esc(c)}</button>`;
@@ -283,38 +326,45 @@
 
   function renderQuiz() {
     const el = $('view-quiz');
-    const size = Math.min(SET_SIZE, words.length);
-    if (!words.length) { el.innerHTML = '<div class="empty">단어가 없어.</div>'; return; }
+    const M = MODES[mode];
+    const switcher = `<div class="seg-ctl">${Object.entries(MODES).map(([k, v]) =>
+      `<button data-qmode="${k}" class="${k === mode ? 'on' : ''}">${v.label}</button>`).join('')}</div>`;
+    if (!M.words.length) { el.innerHTML = switcher + '<div class="empty">출제할 단어가 없어.</div>'; return; }
     // 문제 탭에 들어오면 시작 화면 없이 바로 출제
-    if (!quiz) quiz = newQuiz();
+    if (!quizzes[mode]) quizzes[mode] = newQuiz(mode);
+    const quiz = quizzes[mode];
+    const size = Math.min(SET_SIZE, M.words.length);
     const total = quiz.items.length;
     const answered = quiz.items.filter(it => it.picked !== null).length;
     let head = '', foot = '';
     if (quiz.graded) {
-      const ok = quiz.items.filter(it => it.picked === byKey.get(it.key).reading).length;
+      const ok = quiz.items.filter(it => it.picked === it.answer).length;
       head = `<div class="score">${ok} / ${total}</div><p class="score-sub">${ok < total ? `틀린 ${total - ok}개는 오답노트에 들어갔어.` : '전부 맞혔어!'}</p>`;
       foot = `<button class="btn primary next" id="startBtn">새 ${size}문제</button>`;
     } else {
       foot = `<button class="btn primary next" id="gradeBtn">채점하기 <span class="prog">(${answered} / ${total})</span></button>
         <button class="btn next2" id="startBtn">새 ${size}문제</button>`;
     }
-    el.innerHTML = head + quiz.items.map(qCard).join('') + foot;
+    const guide = mode === 'cloze' && !quiz.graded ? '<p class="hint">（　）에 들어갈 가장 알맞은 말을 골라.</p>' : '';
+    el.innerHTML = switcher + guide + head + quiz.items.map(qCard).join('') + foot;
   }
 
   function updateGradeBtn() {
     const btn = $('gradeBtn');
     if (!btn) return;
+    const quiz = quizzes[mode];
     const answered = quiz.items.filter(it => it.picked !== null).length;
     btn.querySelector('.prog').textContent = `(${answered} / ${quiz.items.length})`;
     delete btn.dataset.armed;
   }
 
   function grade() {
+    const quiz = quizzes[mode];
     quiz.graded = true;
     $('toast').style.display = 'none';
     const now = Date.now();
     for (const it of quiz.items) {
-      if (it.picked !== byKey.get(it.key).reading) {
+      if (it.picked !== it.answer) {
         const prev = wrong[it.key] || { count: 0 };
         wrong[it.key] = { count: prev.count + 1, last: now };
       }
@@ -325,6 +375,12 @@
   }
 
   $('view-quiz').addEventListener('click', e => {
+    const mb = e.target.closest('[data-qmode]');
+    if (mb) {
+      if (mb.dataset.qmode !== mode) { mode = mb.dataset.qmode; $('toast').style.display = 'none'; renderQuiz(); window.scrollTo(0, 0); }
+      return;
+    }
+    const quiz = quizzes[mode];
     const sb = e.target.closest('#startBtn');
     if (sb) {
       const picked = quiz && !quiz.graded && quiz.items.some(it => it.picked !== null);
@@ -487,5 +543,5 @@
   // 문제는 문제 탭에 처음 들어올 때 만듦 (앱만 열어도 덱이 줄지 않게)
 
   // 테스트용
-  window.__jpvoca = { makeChoices, words };
+  window.__jpvoca = { makeChoices, words, MODES };
 })();

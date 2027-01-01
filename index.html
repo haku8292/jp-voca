@@ -110,6 +110,11 @@
   .choices button.ok { border-color: var(--ok); background: rgba(79,155,232,.22); }
   .choices button.ng { border-color: var(--ng); background: rgba(224,90,90,.22); }
   .choices button:disabled { cursor: default; }
+  /* 빈칸 문제(관용구·복합동사) */
+  .qsent { font-size: 19px; line-height: 1.8; padding: 10px 2px 14px; }
+  .qsent .blank { color: var(--accent); letter-spacing: .1em; }
+  .qsent .fill { color: var(--ok); text-decoration-color: var(--ok); text-underline-offset: 4px; }
+  .choices.long button { font-size: 17px; padding: 12px 6px; }
   .qcard .ans { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
   .next { width: 100%; margin-top: 20px; }
   .next2 { width: 100%; margin-top: 10px; }
@@ -185,10 +190,11 @@
 </main>
 
 <div class="toast" id="toast"></div>
-<div class="ver" id="ver" aria-hidden="true">v0.9</div>
+<div class="ver" id="ver" aria-hidden="true">v1.2</div>
 
-<script src="words.js?v=11"></script>
-<script src="kanji.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="words.js?v=14"></script>
+<script src="kanji.js?v=14"></script>
+<script src="cloze.js?v=14"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
