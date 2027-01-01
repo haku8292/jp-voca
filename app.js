@@ -258,7 +258,9 @@
   const CLOZE_CATS = new Set(['숙어, 관용구', '복합동사']);
   const CLOZE = window.CLOZE || {};
   const SAME = window.SAME || {};
-  const P5 = window.P5 || {};          // 파트5 예문(밑줄) + 표기 오답      // 파트5 같은 의미 찾기
+  const P5 = window.P5 || {};
+  const P6Q = window.P6Q || {};        // 파트6 직접 작성 문제(JPT형)
+  const P7 = window.P7 || {};          // 파트7 직접 작성 문제(JPT형)          // 파트5 예문(밑줄) + 표기 오답      // 파트5 같은 의미 찾기
   const PART_OF = { read: 'p5', error: 'p6', cloze: 'p7' };
   // 한자 읽기를 묻는 문제라서, 히라가나로만 된 단어는 출제에서 뺌
   const hasKanjiReading = w => segsOf(w).some(s => s.length > 1 && s[1] && /[\u4e00-\u9fff々]/.test(s[0]));
@@ -399,18 +401,29 @@
       }
     },
     error: {
-      label: '파트6', sub: '오문정정 · 관용구·복합동사',
+      label: '파트6', sub: '오문정정',
       guide: '(A)~(D) 중에서 틀린 부분을 골라. 조사·접속 표현·부사·문말·활용·어휘가 섞여 나와.',
-      words: words.filter(w => CLOZE_CATS.has(w.category) && CLOZE[w.word]),
+      words: words.filter(w => P6Q[w.word] || (CLOZE_CATS.has(w.category) && CLOZE[w.word])),
       deckKey: 'jpvoca.deck.p6.v1', seenKey: 'jpvoca.seen.p6.v1',
-      make: w => makeError(w)
+      make(w) {                                                  // 직접 작성한 JPT형 문제에서 하나
+        const list = P6Q[w.word];
+        if (!list) return makeError(w);
+        const q = list[Math.floor(Math.random() * list.length)];
+        return { type: 'error', answer: q.answer, choices: LABELS.slice(), parts: q.parts.map(p => ({ ...p })),
+                 fixFrom: q.fixFrom, fixTo: q.fixTo, kindLabel: q.kindLabel, right: q.right };
+      }
     },
     cloze: {
-      label: '파트7', sub: '공란메우기 · 관용구·복합동사',
+      label: '파트7', sub: '공란메우기',
       guide: '（　）에 들어갈 가장 알맞은 말을 골라.',
-      words: words.filter(w => CLOZE_CATS.has(w.category) && CLOZE[w.word]),
+      words: words.filter(w => P7[w.word] || (CLOZE_CATS.has(w.category) && CLOZE[w.word])),
       deckKey: 'jpvoca.deck.cloze.v1', seenKey: 'jpvoca.seen.cloze.v1',
-      make(w) { const c = CLOZE[w.word]; return { type: 'cloze', answer: c.a, choices: shuffle([c.a, ...c.d]), sentence: c.s }; }
+      make(w) {                                                  // 관용구 자리 빈칸 + 문법·부사·경어 등 빈칸(JPT형) 중 하나
+        const pool = [...(P7[w.word] || [])];
+        if (CLOZE[w.word]) pool.push({ ...CLOZE[w.word], k: '어휘' });
+        const c = pool[Math.floor(Math.random() * pool.length)];
+        return { type: 'cloze', answer: c.a, choices: shuffle([c.a, ...c.d]), sentence: c.s, kindLabel: c.k };
+      }
     }
   };
   for (const m of Object.values(MODES)) m.keys = new Set(m.words.map(keyOf));
@@ -488,6 +501,7 @@
       if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
       body += `<div class="ex-sent">${esc(it.sentence.replace(/\{[^}]*\}/, it.answer))}</div>`;
     } else if (it.type === 'cloze') {
+      if (it.kindLabel) body += `<div class="ex-line"><span class="ex-tag">${esc(it.kindLabel)}</span> ${esc(it.sentence.replace('（　）', it.answer))}</div>`;
       if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
     } else {
       if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
