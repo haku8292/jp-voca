@@ -264,7 +264,8 @@
       parts[i].label = LABELS[n];
       if (i === wi) answer = LABELS[n];
     });
-    return { answer, choices: pick.map((i, n) => `(${LABELS[n]}) ${trimPunct(parts[i].t)}`), parts, wrongWord, right: c.a };
+    // 보기는 시험 답안지처럼 A·B·C·D만 (밑줄 내용은 문장 안에 표시)
+    return { answer, choices: LABELS.slice(), parts, wrongWord, right: c.a };
   }
 
   const MODES = {
