@@ -6,7 +6,12 @@
 - 단어 데이터: `words.js` (`ruby`는 [한자, 읽기] 또는 [가나] 조각 — 교재 표기 기준 한자별 요미가나).
 - 보기 생성용 한자 읽기표: `kanji.js` — `python3 tools/build_kanji.py words.js kanji.js`로 다시 만든다 (pip: jamdict jamdict-data).
 - 문제 보기 규칙: 4지선다, ① 요미가나 탁음 유무 바꾸기 ② 한자의 다른 읽기(음독·훈독)로 바꾸기 ③ 작은 ょ로 끝나는 한자 읽기 뒤에 う 붙이기(ばしょ→ばしょう, 우선 포함). 출제 순서는 섞은 덱(localStorage jpvoca.deck.v1)에서 20개씩 꺼내서, 전체를 한 바퀴 돌기 전에는 중복 없음. 한 세트 20문제를 한 화면에 세로로 출제(탭에 들어오면 시작 화면 없이 바로 출제, 보기 버튼 누르면 선택 표시, 20번 아래에 채점하기·새 20문제 버튼).
-- 문제 탭 모드 2개: ① 한자 읽기(파트5형, 관용구·복합동사 제외) ② 관용구·복합동사(파트7 공란메우기형). ②의 예문·정답·오답 3개는 `tools/data/cloze.txt`에 직접 작성 → `python3 tools/build_cloze.py words.js tools/data/cloze.txt cloze.js`. 모드마다 출제 덱 따로(jpvoca.deck.cloze.v1).
+- 문제 탭 = 파트5·6·7 (JPT 독해 유형).
+  - 파트5 정답찾기: 한자 읽기. 일반 단어(관용구·복합동사 제외) 대상. 덱 jpvoca.deck.v1
+  - 파트6 오문정정: 관용구·복합동사. cloze 예문 빈칸에 오답 하나를 넣고 그 말 + 다른 세 덩어리에 (A)~(D) 밑줄, 보기는 A→D 순서 고정. 덱 jpvoca.deck.p6.v1
+  - 파트7 공란메우기: 관용구·복합동사 예문 빈칸. 덱 jpvoca.deck.cloze.v1
+  - 예문·정답·오답 3개는 `tools/data/cloze.txt`에 직접 작성 → `python3 tools/build_cloze.py words.js tools/data/cloze.txt cloze.js` (파트6 밑줄 자리 3곳 이상인지도 검사).
+- **새 단어 분류 규칙**: 사용자는 교재 사진만 보냄. 일반 단어(명사 등) → 파트5. 관용구·숙어·복합동사 → 파트6·7이므로 cloze.txt에 예문·오답까지 작성해서 같이 넣는다. 파트6 보기는 항상 (A)~(D)로 표시.
 - 단어장: 카테고리를 눌러 접고 펴기, 앱을 열면 항상 전부 접힌 상태.
 - 오답노트: 틀린 단어 / 즐겨찾기 두 분류. 오른쪽 버튼 없음 — 행을 왼쪽으로 밀면(80px) 확인 팝업, OK로 삭제 (Pointer Events). 상태는 localStorage(jpvoca.*)에 저장.
 - 요미가나는 `<ruby>` 대신 한자별 칸(.seg)으로 직접 그린다 (아이폰 사파리에서 ruby 배치가 깨졌음).

@@ -237,15 +237,54 @@
   // 한자 읽기를 묻는 문제라서, 히라가나로만 된 단어는 출제에서 뺌
   const hasKanjiReading = w => segsOf(w).some(s => s.length > 1 && s[1] && /[\u4e00-\u9fff々]/.test(s[0]));
 
+  // 파트6(오문정정): 예문 빈칸에 틀린 말을 넣고, 그 말과 다른 세 군데에 (A)~(D) 밑줄
+  const LABELS = ['A', 'B', 'C', 'D'];
+  // 문장을 조사·구두점 뒤에서 끊어 밑줄 칠 덩어리로 나눔 (「成功を」「聞いて、」처럼)
+  function chunksOf(str) {
+    // 구두점(、。)은 앞 덩어리에 붙임 — 「、私の」처럼 구두점으로 시작하는 밑줄이 안 생기게
+    const re = /.+?(?:から|まで|ので|のに|ても|では|には|とは|より|て|で|は|が|を|に|と|も|へ|の|、|。)[、。]*|.+$/g;
+    return (str.match(re) || []).filter(Boolean);
+  }
+  const trimPunct = t => t.replace(/[、。]+$/, '');
+  function makeError(c) {
+    let [pre, post] = c.s.split('（　）');
+    const wrongWord = c.d[Math.floor(Math.random() * c.d.length)];
+    // 빈칸 바로 뒤의 구두점은 틀린 말 덩어리 끝에 붙임 (뒤 덩어리가 「、」로 시작하지 않게)
+    const lead = (post.match(/^[、。]+/) || [''])[0];
+    post = post.slice(lead.length);
+    // 빈칸 앞뒤를 덩어리로: 밑줄 후보는 구두점을 뺀 길이 2 이상인 덩어리
+    const parts = [];
+    chunksOf(pre).forEach(t => parts.push({ t }));
+    const wi = parts.push({ t: wrongWord + lead, wrong: true }) - 1;
+    chunksOf(post).forEach(t => parts.push({ t }));
+    const cand = parts.map((p, i) => i).filter(i => i !== wi && trimPunct(parts[i].t).length >= 2);
+    const pick = shuffle(cand).slice(0, 3).concat(wi).sort((a, b) => a - b);
+    let answer = null;
+    pick.forEach((i, n) => {
+      parts[i].label = LABELS[n];
+      if (i === wi) answer = LABELS[n];
+    });
+    return { answer, choices: pick.map((i, n) => `(${LABELS[n]}) ${trimPunct(parts[i].t)}`), parts, wrongWord, right: c.a };
+  }
+
   const MODES = {
     read: {
-      label: '한자 읽기',
+      label: '파트5',
+      sub: '정답찾기 · 한자 읽기',
       words: words.filter(w => !CLOZE_CATS.has(w.category) && hasKanjiReading(w)),
       deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
       make(w) { const choices = makeChoices(w); return { answer: w.reading, choices }; }
     },
+    error: {
+      label: '파트6',
+      sub: '오문정정 · 관용구·복합동사',
+      words: words.filter(w => CLOZE_CATS.has(w.category) && CLOZE[w.word]),
+      deckKey: 'jpvoca.deck.p6.v1', seenKey: 'jpvoca.seen.p6.v1',
+      make(w) { const e = makeError(CLOZE[w.word]); return { ...e, choices: e.choices, answerText: e.choices[LABELS.indexOf(e.answer)] }; }
+    },
     cloze: {
-      label: '관용구·복합동사',
+      label: '파트7',
+      sub: '공란메우기 · 관용구·복합동사',
       words: words.filter(w => CLOZE_CATS.has(w.category) && CLOZE[w.word]),
       deckKey: 'jpvoca.deck.cloze.v1', seenKey: 'jpvoca.seen.cloze.v1',
       make(w) { const c = CLOZE[w.word]; return { answer: c.a, choices: shuffle([c.a, ...c.d]), sentence: c.s }; }
@@ -253,7 +292,7 @@
   };
   for (const m of Object.values(MODES)) m.keys = new Set(m.words.map(keyOf));
   let mode = 'read';
-  const quizzes = { read: null, cloze: null };   // 모드마다 풀던 세트를 따로 기억
+  const quizzes = { read: null, error: null, cloze: null };   // 모드마다 풀던 세트를 따로 기억
 
   // 출제 순서 덱: 단어를 섞어 두고 앞에서부터 20개씩 꺼냄. 한 바퀴 돌기 전에는 중복 없음.
   // 이번 바퀴에서 나온 단어는 seen에 기록, 새로 추가된 단어는 남은 순서에 섞어 넣음. 앱을 닫아도 이어짐.
@@ -297,12 +336,24 @@
     return esc(pre) + (filled ? `<u class="fill">${esc(it.answer)}</u>` : '<span class="blank">（　　）</span>') + esc(post);
   }
 
+  // 파트6 문장: 밑줄 덩어리 앞에 (A)~(D) 표시. 채점 후엔 틀린 곳을 빨간색으로
+  function errorSentenceHtml(it, graded) {
+    return it.parts.map(p => {
+      if (!p.label) return esc(p.t);
+      const body = trimPunct(p.t), tail = p.t.slice(body.length);
+      const cls = graded && p.wrong ? ' bad' : '';
+      return `<span class="ul${cls}"><small>(${p.label})</small><u>${esc(body)}</u></span>${esc(tail)}`;
+    }).join('');
+  }
+
   function qCard(it, n) {
     const quiz = quizzes[mode];
     const w = byKey.get(it.key);
     const g = quiz.graded;
-    const isOk = it.picked === it.answer;
-    const body = it.sentence
+    const isOk = it.picked === (it.answerText || it.answer);
+    const body = it.parts
+      ? `<div class="qsent">${errorSentenceHtml(it, g)}</div>`
+      : it.sentence
       ? `<div class="qsent">${sentenceHtml(it, g)}</div>`
       : `<div class="qword">${esc(w.word)}</div>`;
     return `<div class="qcard${g ? (isOk ? ' is-ok' : ' is-ng') : ''}" data-q="${n}">
@@ -311,15 +362,16 @@
         <label class="fav"><input type="checkbox" data-fav="${esc(it.key)}" ${fav.has(it.key) ? 'checked' : ''}>즐겨찾기</label>
       </div>
       ${body}
-      <div class="choices${it.sentence ? ' long' : ''}">
+      <div class="choices${it.sentence ? ' long' : ''}${it.parts ? ' abcd' : ''}">
         ${it.choices.map((c, i) => {
           let cls = '';
-          if (g && c === it.answer) cls = 'ok';
+          if (g && c === (it.answerText || it.answer)) cls = 'ok';
           else if (g && c === it.picked) cls = 'ng';
           else if (!g && c === it.picked) cls = 'sel';
           return `<button data-n="${i}" class="${cls}" ${g ? 'disabled' : ''}>${esc(c)}</button>`;
         }).join('')}
       </div>
+      ${g && it.parts ? `<div class="fix">(${it.answer}) <s>${esc(it.wrongWord)}</s> → <b>${esc(it.right)}</b></div>` : ''}
       ${g ? `<div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>` : ''}
     </div>`;
   }
@@ -338,14 +390,15 @@
     const answered = quiz.items.filter(it => it.picked !== null).length;
     let head = '', foot = '';
     if (quiz.graded) {
-      const ok = quiz.items.filter(it => it.picked === it.answer).length;
+      const ok = quiz.items.filter(it => it.picked === (it.answerText || it.answer)).length;
       head = `<div class="score">${ok} / ${total}</div><p class="score-sub">${ok < total ? `틀린 ${total - ok}개는 오답노트에 들어갔어.` : '전부 맞혔어!'}</p>`;
       foot = `<button class="btn primary next" id="startBtn">새 ${size}문제</button>`;
     } else {
       foot = `<button class="btn primary next" id="gradeBtn">채점하기 <span class="prog">(${answered} / ${total})</span></button>
         <button class="btn next2" id="startBtn">새 ${size}문제</button>`;
     }
-    const guide = mode === 'cloze' && !quiz.graded ? '<p class="hint">（　）에 들어갈 가장 알맞은 말을 골라.</p>' : '';
+    const guides = { read: '밑줄 친 한자의 읽기로 맞는 것을 골라.', error: '(A)~(D) 중에서 틀린 부분을 골라.', cloze: '（　）에 들어갈 가장 알맞은 말을 골라.' };
+    const guide = !quiz.graded ? `<p class="hint">${M.sub} — ${guides[mode]}</p>` : '';
     el.innerHTML = switcher + guide + head + quiz.items.map(qCard).join('') + foot;
   }
 
@@ -364,7 +417,7 @@
     $('toast').style.display = 'none';
     const now = Date.now();
     for (const it of quiz.items) {
-      if (it.picked !== it.answer) {
+      if (it.picked !== (it.answerText || it.answer)) {
         const prev = wrong[it.key] || { count: 0 };
         wrong[it.key] = { count: prev.count + 1, last: now };
       }
