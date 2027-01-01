@@ -271,7 +271,11 @@
     for (const c of (str.match(re) || []).filter(Boolean)) {
       // 덩어리가 조사로 시작하면(こと｜を… 처럼 잘못 끊긴 경우) 그 조사는 앞 덩어리 끝으로 옮김
       const m = out.length && c.match(/^([をがにではもへの])(.+)$/);
-      if (m) { out[out.length - 1] += m[1]; out.push(m[2]); } else out.push(c);
+      if (m) { out[out.length - 1] += m[1]; out.push(m[2]); continue; }
+      const prev = out[out.length - 1];
+      // 동사 중간에서 잘린 경우 붙임: 見落と｜して → 見落として, 立て｜る → 立てる (한 글자짜리 덩어리도 앞에 붙임)
+      if (prev && ((/と$/.test(prev) && /^[しすせさ]/.test(c)) || c.replace(/[、。]+$/, '').length <= 1)) { out[out.length - 1] += c; continue; }
+      out.push(c);
     }
     return out;
   }
@@ -313,6 +317,8 @@
     let [pre, post] = c.s.split('（　）');
     const lead = (post.match(/^[をがにではもへの]*[、。]*/) || [''])[0];   // 빈칸 바로 뒤 조사·구두점은 빈칸 덩어리에 붙임
     post = post.slice(lead.length);
+    // 문장 다른 곳의 오류(cloze.js e: [바른, 틀린, 종류]) — 정답 위치가 관용구 자리로 쏠리지 않게 3분의 2는 이쪽
+    if (Array.isArray(c.e) && c.e.length && Math.random() < 2 / 3) return sentenceError(c, c.e[Math.floor(Math.random() * c.e.length)]);
     const kinds = [{ kind: 'vocab' }];
     const pe = particleError(w, pre, c.a);
     if (pe) kinds.push({ kind: 'particle', pe });
@@ -343,6 +349,25 @@
              right: c.s.replace('（　）', c.a) };
   }
 
+  function sentenceError(c, [right, bad, label]) {
+    const full = c.s.replace('（　）', c.a);
+    const i = full.indexOf(right);
+    const pre = full.slice(0, i);
+    let post = full.slice(i + right.length);
+    const lead = (post.match(/^[をがにではもへの]*[、。]*/) || [''])[0];
+    post = post.slice(lead.length);
+    const parts = [];
+    chunksOf(pre).forEach(t => parts.push({ t }));
+    const wi = parts.push({ t: bad + lead, wrong: true }) - 1;
+    chunksOf(post).forEach(t => parts.push({ t }));
+    const cand = parts.map((p, i) => i).filter(i => i !== wi && trimPunct(parts[i].t).length >= 2);
+    const pick = shuffle(cand).slice(0, 3).concat(wi).sort((a, b) => a - b);
+    let answer = null;
+    pick.forEach((i, n) => { parts[i].label = LABELS[n]; if (i === wi) answer = LABELS[n]; });
+    return { type: 'error', kind: 'sentence', kindLabel: label, answer, choices: LABELS.slice(), parts,
+             fixFrom: bad, fixTo: right, right: full };
+  }
+
   // 파트5 한자 표기: 히라가나(+뜻)를 보고 맞는 한자 고르기. 같은 묶음 한자 먼저, 남는 자리는 같은 음의 한자
   const canWrite = w => w.focus && Array.isArray(w.look) && w.look.length >= 3 && w.word.includes(w.focus);
   function makeWrite(w) {
@@ -365,7 +390,7 @@
     },
     error: {
       label: '파트6', sub: '오문정정 · 관용구·복합동사',
-      guide: '(A)~(D) 중에서 틀린 부분을 골라. 어휘·조사·활용이 섞여 나와.',
+      guide: '(A)~(D) 중에서 틀린 부분을 골라. 조사·접속 표현·부사·문말·활용·어휘가 섞여 나와.',
       words: words.filter(w => CLOZE_CATS.has(w.category) && CLOZE[w.word]),
       deckKey: 'jpvoca.deck.p6.v1', seenKey: 'jpvoca.seen.p6.v1',
       make: w => makeError(w)
@@ -442,7 +467,7 @@
     const ok = it.picked === it.answer;
     let body = '';
     if (it.type === 'error') {
-      body += `<div class="ex-line"><span class="ex-tag">${KIND_LABEL[it.kind] || ''}</span> (${it.answer}) <s>${esc(it.fixFrom)}</s> → <b>${esc(it.fixTo)}</b></div>`;
+      body += `<div class="ex-line"><span class="ex-tag">${esc(it.kindLabel || KIND_LABEL[it.kind] || '')}</span> (${it.answer}) <s>${esc(it.fixFrom)}</s> → <b>${esc(it.fixTo)}</b></div>`;
       body += `<div class="ex-sent">${esc(it.right)}</div>`;
     } else if (it.type === 'cloze') {
       if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
@@ -543,12 +568,19 @@
     saveWrong();
   }
 
+  // 오답노트에서 다시 푼 답 (이번에 앱을 켜 있는 동안만 기억 — 다시 열면 또 풀 수 있게 초기화)
+  const retry = {};
   function noteItemHtml(part, key, rec) {
     const w = byKey.get(key);
-    const it = rec.q ? { ...rec.q, key } : null;
-    const body = it
-      ? `${questionHtml(it, w, true)}${explainHtml(it, w)}`
-      : `<div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>`;   // 예전 버전에서 옮겨 온 기록
+    let body;
+    if (rec.q) {
+      const it = { ...rec.q, key, picked: retry[part + '|' + key] ?? null };
+      const done = it.picked !== null;
+      body = `${questionHtml(it, w, done)}${choicesHtml(it, done)}${done ? explainHtml(it, w) : ''}`;
+    } else {
+      // 예전 버전에서 옮겨 온 기록(문제 모양이 없음): 단어와 뜻만
+      body = `<div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>`;
+    }
     return `<li class="swipe" data-key="${esc(key)}">
       <div class="swipe-bg">삭제</div>
       <div class="swipe-row note-card">
@@ -567,13 +599,24 @@
       <div class="seg-ctl">${Object.entries(NOTE_PARTS).map(([k, v]) =>
         `<button data-mode="${k}" class="${k === noteMode ? 'on' : ''}">${v}<span class="cnt">${list(k).length}</span></button>`).join('')}</div>
       ${cur.length
-        ? `<p class="hint">최근에 틀린 순. 왼쪽으로 밀면 오답노트에서 뺄 수 있어.</p><ul class="note-list">${cur.map(([k, r]) => noteItemHtml(noteMode, k, r)).join('')}</ul>`
+        ? `<p class="hint">최근에 틀린 순. 문제 탭처럼 다시 풀 수 있고, 또 틀리면 횟수가 늘어나. 왼쪽으로 밀면 오답노트에서 뺄 수 있어.</p><ul class="note-list">${cur.map(([k, r]) => noteItemHtml(noteMode, k, r)).join('')}</ul>`
         : `<div class="empty">${NOTE_PARTS[noteMode]}에서 틀린 문제가 아직 없어.</div>`}`;
   }
 
   $('view-note').addEventListener('click', e => {
     const m = e.target.closest('[data-mode]');
-    if (m) { noteMode = m.dataset.mode; renderNote(); }
+    if (m) { noteMode = m.dataset.mode; renderNote(); return; }
+    // 오답노트에서 다시 풀기: 문제 탭과 똑같이 누르면 바로 정답·해설. 또 틀리면 횟수가 늘어남
+    const b = e.target.closest('.choices button');
+    if (b && !b.disabled) {
+      const li = b.closest('li.swipe'), key = li.dataset.key;
+      const rec = wrong[noteMode] && wrong[noteMode][key];
+      if (!rec || !rec.q) return;
+      const picked = rec.q.choices[+b.dataset.n];
+      retry[noteMode + '|' + key] = picked;
+      if (picked !== rec.q.answer) { rec.count += 1; rec.last = Date.now(); saveWrong(); }
+      li.outerHTML = noteItemHtml(noteMode, key, rec);
+    }
   });
 
   // 왼쪽 스와이프 (Pointer Events: 아이폰 사파리·안드로이드·PC 공통)
@@ -582,7 +625,7 @@
   const view = $('view-note');
   view.addEventListener('pointerdown', e => {
     const li = e.target.closest('li.swipe');
-    if (!li || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!li || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('.choices button')) return;
     sw = { li, row: li.querySelector('.swipe-row'), x0: e.clientX, y0: e.clientY, dx: 0, dir: null, id: e.pointerId };
     sw.row.style.transition = 'none';
   });
