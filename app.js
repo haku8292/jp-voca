@@ -257,6 +257,7 @@
   const SET_SIZE = 20;
   const CLOZE_CATS = new Set(['숙어, 관용구', '복합동사']);
   const CLOZE = window.CLOZE || {};
+  const SAME = window.SAME || {};      // 파트5 같은 의미 찾기
   const PART_OF = { read: 'p5', error: 'p6', cloze: 'p7' };
   // 한자 읽기를 묻는 문제라서, 히라가나로만 된 단어는 출제에서 뺌
   const hasKanjiReading = w => segsOf(w).some(s => s.length > 1 && s[1] && /[\u4e00-\u9fff々]/.test(s[0]));
@@ -382,11 +383,13 @@
 
   const MODES = {
     read: {
-      label: '파트5', sub: '정답찾기 · 한자 읽기',
+      label: '파트5', sub: '정답찾기 · 한자 읽기·같은 의미',
       guide: '읽기는 한자의 요미가나, 표기는 히라가나에 맞는 한자를 골라.',
-      words: words.filter(w => !CLOZE_CATS.has(w.category) && hasKanjiReading(w)),
+      words: words.filter(w => SAME[w.word] || (!CLOZE_CATS.has(w.category) && hasKanjiReading(w))),
       deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
-      make(w) {                                                  // 읽기 문제만 (표기 문제는 뜻을 보면 한국 한자로 풀려서 뺌)
+      make(w) {
+        const sm = SAME[w.word];                                 // 같은 의미 표현: 밑줄 친 부분과 뜻이 같은 것 고르기
+        if (sm) return { type: 'same', answer: sm.a, choices: shuffle([sm.a, ...sm.d]), sentence: sm.s };                                                  // 읽기 문제만 (표기 문제는 뜻을 보면 한국 한자로 풀려서 뺌)
         return { type: 'read', answer: w.reading, choices: makeChoices(w) };
       }
     },
@@ -460,6 +463,7 @@
   function questionHtml(it, w, done) {
     if (it.type === 'error') return `<div class="qsent">${errorSentence(it, done)}</div>`;
     if (it.type === 'cloze') return `<div class="qsent">${blankSentence(it.sentence, done ? it.answer : null)}</div>`;
+    if (it.type === 'same') return `<div class="qtag">같은 의미</div><div class="qsent">${esc(it.sentence).replace(/\{([^}]*)\}/, '<u>$1</u>')}</div>`;
     if (it.type === 'write') return `<div class="qtag">표기</div><div class="qword kana">${esc(w.reading)}</div><div class="qhint">${esc(w.meaning)}</div>`;
     return `<div class="qtag">읽기</div><div class="qword">${esc(w.word)}</div>`;
   }
@@ -471,6 +475,9 @@
     if (it.type === 'error') {
       body += `<div class="ex-line"><span class="ex-tag">${esc(it.kindLabel || KIND_LABEL[it.kind] || '')}</span> (${it.answer}) <s>${esc(it.fixFrom)}</s> → <b>${esc(it.fixTo)}</b></div>`;
       body += `<div class="ex-sent">${esc(it.right)}</div>`;
+    } else if (it.type === 'same') {
+      if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
+      body += `<div class="ex-sent">${esc(it.sentence.replace(/\{[^}]*\}/, it.answer))}</div>`;
     } else if (it.type === 'cloze') {
       if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
     } else {
@@ -484,7 +491,7 @@
     return `<div class="explain ${ok ? 'ok' : 'ng'}"><div class="verdict">${ok ? '정답!' : '오답'}</div>${body}</div>`;
   }
   function choicesHtml(it, done) {
-    return `<div class="choices${it.type === 'cloze' ? ' long' : ''}${it.type === 'error' ? ' abcd' : ''}">
+    return `<div class="choices${it.type === 'cloze' || it.type === 'same' ? ' long' : ''}${it.type === 'error' ? ' abcd' : ''}">
       ${it.choices.map((c, i) => {
         let cls = '';
         if (done && c === it.answer) cls = 'ok';
