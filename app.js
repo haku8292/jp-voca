@@ -257,7 +257,8 @@
   const SET_SIZE = 20;
   const CLOZE_CATS = new Set(['숙어, 관용구', '복합동사']);
   const CLOZE = window.CLOZE || {};
-  const SAME = window.SAME || {};      // 파트5 같은 의미 찾기
+  const SAME = window.SAME || {};
+  const P5 = window.P5 || {};          // 파트5 예문(밑줄) + 표기 오답      // 파트5 같은 의미 찾기
   const PART_OF = { read: 'p5', error: 'p6', cloze: 'p7' };
   // 한자 읽기를 묻는 문제라서, 히라가나로만 된 단어는 출제에서 뺌
   const hasKanjiReading = w => segsOf(w).some(s => s.length > 1 && s[1] && /[\u4e00-\u9fff々]/.test(s[0]));
@@ -383,14 +384,18 @@
 
   const MODES = {
     read: {
-      label: '파트5', sub: '정답찾기 · 한자 읽기·같은 의미',
+      label: '파트5', sub: '정답찾기 · 읽기·표기·같은 의미',
       guide: '읽기는 한자의 요미가나, 표기는 히라가나에 맞는 한자를 골라.',
       words: words.filter(w => SAME[w.word] || (!CLOZE_CATS.has(w.category) && hasKanjiReading(w))),
       deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
       make(w) {
         const sm = SAME[w.word];                                 // 같은 의미 표현: 밑줄 친 부분과 뜻이 같은 것 고르기
         if (sm) return { type: 'same', answer: sm.a, choices: shuffle([sm.a, ...sm.d]), sentence: sm.s };                                                  // 읽기 문제만 (표기 문제는 뜻을 보면 한국 한자로 풀려서 뺌)
-        return { type: 'read', answer: w.reading, choices: makeChoices(w) };
+        // JPT처럼 예문 속 밑줄: 한자 → 읽기 고르기, 또는 히라가나 → 한자 고르기(뜻은 안 보여 줌)
+        const p = P5[w.word];
+        if (p && p.w && Math.random() < 0.5)
+          return { type: 'write', answer: w.word, choices: shuffle([w.word, ...p.w]), sentence: p.s };
+        return { type: 'read', answer: w.reading, choices: makeChoices(w), sentence: p ? p.s : undefined };
       }
     },
     error: {
@@ -464,6 +469,10 @@
     if (it.type === 'error') return `<div class="qsent">${errorSentence(it, done)}</div>`;
     if (it.type === 'cloze') return `<div class="qsent">${blankSentence(it.sentence, done ? it.answer : null)}</div>`;
     if (it.type === 'same') return `<div class="qtag">같은 의미</div><div class="qsent">${esc(it.sentence).replace(/\{([^}]*)\}/, '<u>$1</u>')}</div>`;
+    if (it.sentence && (it.type === 'read' || it.type === 'write')) {
+      const shown = it.type === 'write' ? w.reading : w.word;
+      return `<div class="qtag">${it.type === 'write' ? '표기' : '읽기'}</div><div class="qsent">${esc(it.sentence).replace(/\{[^}]*\}/, `<u>${esc(shown)}</u>`)}</div>`;
+    }
     if (it.type === 'write') return `<div class="qtag">표기</div><div class="qword kana">${esc(w.reading)}</div><div class="qhint">${esc(w.meaning)}</div>`;
     return `<div class="qtag">읽기</div><div class="qword">${esc(w.word)}</div>`;
   }
