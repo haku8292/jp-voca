@@ -4,7 +4,7 @@ from jamdict import Jamdict
 src, out = sys.argv[1], sys.argv[2]
 txt = open(src, encoding='utf-8').read()
 words = json.loads(txt[txt.index('= ')+2:txt.rindex(';')])
-kanji = sorted({c for w in words for c in w['word'] if '\u4e00' <= c <= '\u9fff' or c in '々'})
+kanji = sorted({c for w in words for c in w['word'] + ''.join(w.get('look', [])) if '\u4e00' <= c <= '\u9fff' or c in '々'})
 j = Jamdict()
 def kata2hira(s): return ''.join(chr(ord(c)-0x60) if 'ァ' <= c <= 'ヶ' else c for c in s)
 table, missing = {}, []

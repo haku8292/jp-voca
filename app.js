@@ -186,6 +186,16 @@
     });
     voice.delete(correct); alt.delete(correct);
 
+    // 주의해야 할 한자: 대상 한자 자리에 모양 비슷한 한자의 읽기를 넣은 보기 (原因 → げんしゅう, げんこん)
+    const lookRead = [];
+    if (w.focus && Array.isArray(w.look)) {
+      const fi = segs.findIndex(s => s[0] === w.focus && s.length > 1);
+      if (fi >= 0) for (const k of w.look.slice(0, 3)) {
+        const r = (window.KANJI[k] || [])[0];
+        if (r) lookRead.push(join(fi, r));
+      }
+    }
+
     // 규칙 4: 작은 ょ로 끝나는 한자 읽기는 바로 뒤에 う를 붙인 보기 (ばしょ → ばしょう, きょねん → きょうねん)
     const longYo = [];
     segs.forEach((s, i) => {
@@ -194,6 +204,7 @@
 
     // 장음 보기를 먼저 넣고, 나머지는 탁음 보기와 다른 읽기 보기를 번갈아 골라 3개
     const picks = shuffle([...new Set(longYo)].filter(x => x !== correct)).slice(0, 2);
+    for (const x of shuffle([...new Set(lookRead)])) if (picks.length < 2 && x !== correct && !picks.includes(x)) picks.push(x);
     const vs = shuffle([...voice].filter(x => !picks.includes(x)));
     const as = shuffle([...alt].filter(x => !voice.has(x) && !picks.includes(x)));
     let turn = Math.random() < 0.5;
@@ -268,13 +279,27 @@
     return { answer, choices: LABELS.slice(), parts, wrongWord, right: c.a };
   }
 
+  // 파트5 한자 표기: 히라가나(+뜻)를 보고 맞는 한자 고르기. 오답은 대상 한자를 모양 비슷한/같은 음의 한자로 바꾼 것
+  const canWrite = w => w.focus && Array.isArray(w.look) && w.look.length >= 3 && w.word.includes(w.focus);
+  function makeWrite(w) {
+    // 같은 묶음(모양 비슷한 한자)을 먼저, 남는 자리는 같은 음의 한자로
+    const grp = w.look.filter(k => (w.group || '').includes(k));
+    const rest = shuffle(w.look.filter(k => !grp.includes(k)));
+    const wrongs = shuffle(grp).concat(rest).slice(0, 3).map(k => w.word.replace(w.focus, k));
+    return { type: 'write', answer: w.word, choices: shuffle([w.word, ...wrongs]) };
+  }
+
   const MODES = {
     read: {
       label: '파트5',
-      sub: '정답찾기 · 한자 읽기',
+      sub: '정답찾기 · 한자 읽기·표기',
       words: words.filter(w => !CLOZE_CATS.has(w.category) && hasKanjiReading(w)),
       deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
-      make(w) { const choices = makeChoices(w); return { answer: w.reading, choices }; }
+      // 주의해야 할 한자는 절반은 표기 문제로
+      make(w) {
+        if (canWrite(w) && Math.random() < 0.5) return makeWrite(w);
+        return { type: 'read', answer: w.reading, choices: makeChoices(w) };
+      }
     },
     error: {
       label: '파트6',
@@ -356,7 +381,9 @@
       ? `<div class="qsent">${errorSentenceHtml(it, g)}</div>`
       : it.sentence
       ? `<div class="qsent">${sentenceHtml(it, g)}</div>`
-      : `<div class="qword">${esc(w.word)}</div>`;
+      : it.type === 'write'
+      ? `<div class="qtag">표기</div><div class="qword kana">${esc(w.reading)}</div><div class="qhint">${esc(w.meaning)}</div>`
+      : `<div class="qtag">읽기</div><div class="qword">${esc(w.word)}</div>`;
     return `<div class="qcard${g ? (isOk ? ' is-ok' : ' is-ng') : ''}" data-q="${n}">
       <div class="qtop">
         <span class="qnum">${n + 1}${g ? `<b class="${isOk ? 'okc' : 'ngc'}">${isOk ? ' ○' : ' ×'}</b>` : ''}</span>
@@ -398,7 +425,7 @@
       foot = `<button class="btn primary next" id="gradeBtn">채점하기 <span class="prog">(${answered} / ${total})</span></button>
         <button class="btn next2" id="startBtn">새 ${size}문제</button>`;
     }
-    const guides = { read: '밑줄 친 한자의 읽기로 맞는 것을 골라.', error: '(A)~(D) 중에서 틀린 부분을 골라.', cloze: '（　）에 들어갈 가장 알맞은 말을 골라.' };
+    const guides = { read: '읽기는 한자의 요미가나, 표기는 히라가나에 맞는 한자를 골라.', error: '(A)~(D) 중에서 틀린 부분을 골라.', cloze: '（　）에 들어갈 가장 알맞은 말을 골라.' };
     const guide = !quiz.graded ? `<p class="hint">${M.sub} — ${guides[mode]}</p>` : '';
     el.innerHTML = switcher + guide + head + quiz.items.map(qCard).join('') + foot;
   }
