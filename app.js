@@ -21,17 +21,28 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('저장에 실패했어.'); } }
   };
   const K_CHECK = 'jpvoca.checked.v1';
-  const K_WRONG = 'jpvoca.wrong.v1';   // { key: { count, last } }
-  const K_FAV = 'jpvoca.fav.v1';       // [key]
+  const K_WRONG = 'jpvoca.wrong.v2';   // { p5|p6|p7: { key: { count, last, q(틀린 문제 그대로) } } }
 
   const words = (window.WORDS || []).map(w => ({ ...w }));
   const byKey = new Map(words.map(w => [keyOf(w), w]));
   const checked = new Set(store.get(K_CHECK, []));
-  let wrong = store.get(K_WRONG, {});
-  const fav = new Set(store.get(K_FAV, []));
+  let wrong = store.get(K_WRONG, null);
+  if (!wrong) {
+    // v1 오답노트(단어만 저장) → 파트별로 옮김: 관용구·복합동사는 파트7, 나머지는 파트5
+    wrong = { p5: {}, p6: {}, p7: {} };
+    const old = store.get('jpvoca.wrong.v1', {});
+    for (const [k, r] of Object.entries(old)) {
+      const w = byKey.get(k);
+      if (!w) continue;
+      const part = ['숙어, 관용구', '복합동사'].includes(w.category) ? 'p7' : 'p5';
+      wrong[part][k] = { count: r.count || 1, last: r.last || 0 };
+    }
+    store.set(K_WRONG, wrong);
+  }
+  // 즐겨찾기 기능은 없앰 — 남아 있던 저장값도 정리
+  try { localStorage.removeItem('jpvoca.fav.v1'); } catch (e) {}
 
   const saveWrong = () => store.set(K_WRONG, wrong);
-  const saveFav = () => store.set(K_FAV, [...fav]);
 
   function segsOf(w) {
     return Array.isArray(w.ruby) && w.ruby.length ? w.ruby : [[w.word, w.reading]];
@@ -237,52 +248,104 @@
   }
 
   /* ───────── 문제 ─────────
-     두 가지 모드:
-       read  : 한자 읽기 (파트5형) — 한자를 보고 요미가나 고르기. 관용구·복합동사는 제외
-       cloze : 관용구·복합동사 (파트7 공란메우기형) — 예문 빈칸에 들어갈 말 고르기 (cloze.js)
-     20문제를 한 화면에 세로로 출제. 보기를 누르면 선택(활성) 표시, 다시 누르면 바꿀 수 있음.
-     맨 아래 "채점하기"로 한꺼번에 채점. */
+     파트5(정답찾기: 읽기·표기) / 파트6(오문정정) / 파트7(공란메우기).
+     20문제를 세로로 출제. 보기를 누르면 바로 정답·오답과 해설이 그 문제 아래에 나옴.
+     틀린 문제는 그 자리에서 오답노트(파트별)에 들어감. */
   const SET_SIZE = 20;
   const CLOZE_CATS = new Set(['숙어, 관용구', '복합동사']);
   const CLOZE = window.CLOZE || {};
+  const PART_OF = { read: 'p5', error: 'p6', cloze: 'p7' };
   // 한자 읽기를 묻는 문제라서, 히라가나로만 된 단어는 출제에서 뺌
   const hasKanjiReading = w => segsOf(w).some(s => s.length > 1 && s[1] && /[\u4e00-\u9fff々]/.test(s[0]));
 
-  // 파트6(오문정정): 예문 빈칸에 틀린 말을 넣고, 그 말과 다른 세 군데에 (A)~(D) 밑줄
+  /* ── 파트6(오문정정) ──
+     예문 한 군데를 틀리게 만들고, 그곳과 다른 세 덩어리에 (A)~(D) 밑줄. 틀리게 만드는 방법 3가지:
+       어휘: 빈칸 자리에 다른 동사(cloze 오답)   腕を振るう → 腕を焼いた
+       조사: 관용구 속 조사를 바꿈               軌道に乗る → 軌道を乗った
+       활용: 빈칸 동사의 て형·た형을 틀리게      見込んで → 見込みて / 立て替えた → 立て替えった  */
   const LABELS = ['A', 'B', 'C', 'D'];
-  // 문장을 조사·구두점 뒤에서 끊어 밑줄 칠 덩어리로 나눔 (「成功を」「聞いて、」처럼)
+  // 문장을 조사·구두점 뒤에서 끊어 밑줄 칠 덩어리로 나눔 (구두점은 앞 덩어리에 붙임)
   function chunksOf(str) {
-    // 구두점(、。)은 앞 덩어리에 붙임 — 「、私の」처럼 구두점으로 시작하는 밑줄이 안 생기게
     const re = /.+?(?:から|まで|ので|のに|ても|では|には|とは|より|て|で|は|が|を|に|と|も|へ|の|、|。)[、。]*|.+$/g;
-    return (str.match(re) || []).filter(Boolean);
+    const out = [];
+    for (const c of (str.match(re) || []).filter(Boolean)) {
+      // 덩어리가 조사로 시작하면(こと｜を… 처럼 잘못 끊긴 경우) 그 조사는 앞 덩어리 끝으로 옮김
+      const m = out.length && c.match(/^([をがにではもへの])(.+)$/);
+      if (m) { out[out.length - 1] += m[1]; out.push(m[2]); } else out.push(c);
+    }
+    return out;
   }
   const trimPunct = t => t.replace(/[、。]+$/, '');
-  function makeError(c) {
+  const PARTICLE_SWAP = { が: 'を', を: 'に', に: 'を', で: 'に' };
+
+  // 관용구 안의 「명사+조사」를 찾아 조사만 바꾼 틀린 형태 (気が済む → 気を済む)
+  function particleError(w, pre, answer) {
+    if (/^(した|する|して)$/.test(answer)) return null;          // 雨宿りをする → 雨宿りにする는 말이 돼서 제외
+    const m = w.word.match(/^(.+?)([がをにで])/);
+    if (!m) return null;
+    const noun = m[1], p = m[2];
+    const idx = pre.lastIndexOf(noun + p);
+    if (idx < 0) return null;
+    const next = pre.charAt(idx + noun.length + 1);
+    if (/[はもの]/.test(next)) return null;                       // その手には → 手をは 같은 건 제외
+    return { idx, len: noun.length + 1, wrong: noun + PARTICLE_SWAP[p], right: noun + p };
+  }
+
+  // 빈칸 정답(동사)의 て형·た형을 일본어 학습자가 자주 틀리는 형태로 (見込んで → 見込みて)
+  function conjError(w, a) {
+    if (/(かった|くて|して|した)$/.test(a)) return null;          // 형용사·する·す동사는 제외
+    const last = w.reading.slice(-1);
+    let m;
+    if ((m = a.match(/ん([でだ])$/)) && 'むぶぬ'.includes(last))
+      return a.slice(0, -2) + { む: 'み', ぶ: 'び', ぬ: 'に' }[last] + (m[1] === 'で' ? 'て' : 'た');
+    if ((m = a.match(/っ([てた])$/)) && 'うつる'.includes(last))
+      return a.slice(0, -2) + { う: 'い', つ: 'ち', る: 'り' }[last] + m[1];
+    if ((m = a.match(/い([てた])$/)) && last === 'く') return a.slice(0, -2) + 'き' + m[1];
+    if ((m = a.match(/い([でだ])$/)) && last === 'ぐ') return a.slice(0, -2) + 'ぎ' + (m[1] === 'で' ? 'て' : 'た');
+    // 1단 동사(…える·…いる): 見て → 見って, 立て替えた → 立て替えった
+    if ((m = a.match(/([えけげせぜてでねへべぺめれいきぎじちにびみりら])([てた])$/)) && last === 'る')
+      return a.slice(0, -1) + 'っ' + m[2];
+    return null;
+  }
+
+  function makeError(w) {
+    const c = CLOZE[w.word];
     let [pre, post] = c.s.split('（　）');
-    const wrongWord = c.d[Math.floor(Math.random() * c.d.length)];
-    // 빈칸 바로 뒤의 구두점은 틀린 말 덩어리 끝에 붙임 (뒤 덩어리가 「、」로 시작하지 않게)
-    const lead = (post.match(/^[、。]+/) || [''])[0];
+    const lead = (post.match(/^[をがにではもへの]*[、。]*/) || [''])[0];   // 빈칸 바로 뒤 조사·구두점은 빈칸 덩어리에 붙임
     post = post.slice(lead.length);
-    // 빈칸 앞뒤를 덩어리로: 밑줄 후보는 구두점을 뺀 길이 2 이상인 덩어리
+    const kinds = [{ kind: 'vocab' }];
+    const pe = particleError(w, pre, c.a);
+    if (pe) kinds.push({ kind: 'particle', pe });
+    const ce = conjError(w, c.a);
+    if (ce && ce !== c.a) kinds.push({ kind: 'conj', ce });
+    const k = kinds[Math.floor(Math.random() * kinds.length)];
+
     const parts = [];
-    chunksOf(pre).forEach(t => parts.push({ t }));
-    const wi = parts.push({ t: wrongWord + lead, wrong: true }) - 1;
+    let wi, fixFrom, fixTo;
+    if (k.kind === 'particle') {
+      chunksOf(pre.slice(0, k.pe.idx)).forEach(t => parts.push({ t }));
+      wi = parts.push({ t: k.pe.wrong, wrong: true }) - 1;
+      chunksOf(pre.slice(k.pe.idx + k.pe.len)).forEach(t => parts.push({ t }));
+      parts.push({ t: c.a + lead });
+      fixFrom = k.pe.wrong; fixTo = k.pe.right;
+    } else {
+      const bad = k.kind === 'conj' ? k.ce : c.d[Math.floor(Math.random() * c.d.length)];
+      chunksOf(pre).forEach(t => parts.push({ t }));
+      wi = parts.push({ t: bad + lead, wrong: true }) - 1;
+      fixFrom = bad; fixTo = c.a;
+    }
     chunksOf(post).forEach(t => parts.push({ t }));
     const cand = parts.map((p, i) => i).filter(i => i !== wi && trimPunct(parts[i].t).length >= 2);
     const pick = shuffle(cand).slice(0, 3).concat(wi).sort((a, b) => a - b);
     let answer = null;
-    pick.forEach((i, n) => {
-      parts[i].label = LABELS[n];
-      if (i === wi) answer = LABELS[n];
-    });
-    // 보기는 시험 답안지처럼 A·B·C·D만 (밑줄 내용은 문장 안에 표시)
-    return { answer, choices: LABELS.slice(), parts, wrongWord, right: c.a };
+    pick.forEach((i, n) => { parts[i].label = LABELS[n]; if (i === wi) answer = LABELS[n]; });
+    return { type: 'error', kind: k.kind, answer, choices: LABELS.slice(), parts, fixFrom, fixTo,
+             right: c.s.replace('（　）', c.a) };
   }
 
-  // 파트5 한자 표기: 히라가나(+뜻)를 보고 맞는 한자 고르기. 오답은 대상 한자를 모양 비슷한/같은 음의 한자로 바꾼 것
+  // 파트5 한자 표기: 히라가나(+뜻)를 보고 맞는 한자 고르기. 같은 묶음 한자 먼저, 남는 자리는 같은 음의 한자
   const canWrite = w => w.focus && Array.isArray(w.look) && w.look.length >= 3 && w.word.includes(w.focus);
   function makeWrite(w) {
-    // 같은 묶음(모양 비슷한 한자)을 먼저, 남는 자리는 같은 음의 한자로
     const grp = w.look.filter(k => (w.group || '').includes(k));
     const rest = shuffle(w.look.filter(k => !grp.includes(k)));
     const wrongs = shuffle(grp).concat(rest).slice(0, 3).map(k => w.word.replace(w.focus, k));
@@ -291,37 +354,35 @@
 
   const MODES = {
     read: {
-      label: '파트5',
-      sub: '정답찾기 · 한자 읽기·표기',
+      label: '파트5', sub: '정답찾기 · 한자 읽기·표기',
+      guide: '읽기는 한자의 요미가나, 표기는 히라가나에 맞는 한자를 골라.',
       words: words.filter(w => !CLOZE_CATS.has(w.category) && hasKanjiReading(w)),
       deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
-      // 주의해야 할 한자는 절반은 표기 문제로
-      make(w) {
+      make(w) {                                                  // 주의해야 할 한자는 절반은 표기 문제로
         if (canWrite(w) && Math.random() < 0.5) return makeWrite(w);
         return { type: 'read', answer: w.reading, choices: makeChoices(w) };
       }
     },
     error: {
-      label: '파트6',
-      sub: '오문정정 · 관용구·복합동사',
+      label: '파트6', sub: '오문정정 · 관용구·복합동사',
+      guide: '(A)~(D) 중에서 틀린 부분을 골라. 어휘·조사·활용이 섞여 나와.',
       words: words.filter(w => CLOZE_CATS.has(w.category) && CLOZE[w.word]),
       deckKey: 'jpvoca.deck.p6.v1', seenKey: 'jpvoca.seen.p6.v1',
-      make(w) { const e = makeError(CLOZE[w.word]); return { ...e, choices: e.choices, answerText: e.choices[LABELS.indexOf(e.answer)] }; }
+      make: w => makeError(w)
     },
     cloze: {
-      label: '파트7',
-      sub: '공란메우기 · 관용구·복합동사',
+      label: '파트7', sub: '공란메우기 · 관용구·복합동사',
+      guide: '（　）에 들어갈 가장 알맞은 말을 골라.',
       words: words.filter(w => CLOZE_CATS.has(w.category) && CLOZE[w.word]),
       deckKey: 'jpvoca.deck.cloze.v1', seenKey: 'jpvoca.seen.cloze.v1',
-      make(w) { const c = CLOZE[w.word]; return { answer: c.a, choices: shuffle([c.a, ...c.d]), sentence: c.s }; }
+      make(w) { const c = CLOZE[w.word]; return { type: 'cloze', answer: c.a, choices: shuffle([c.a, ...c.d]), sentence: c.s }; }
     }
   };
   for (const m of Object.values(MODES)) m.keys = new Set(m.words.map(keyOf));
   let mode = 'read';
-  const quizzes = { read: null, error: null, cloze: null };   // 모드마다 풀던 세트를 따로 기억
+  const quizzes = { read: null, error: null, cloze: null };     // 모드마다 풀던 세트를 따로 기억
 
-  // 출제 순서 덱: 단어를 섞어 두고 앞에서부터 20개씩 꺼냄. 한 바퀴 돌기 전에는 중복 없음.
-  // 이번 바퀴에서 나온 단어는 seen에 기록, 새로 추가된 단어는 남은 순서에 섞어 넣음. 앱을 닫아도 이어짐.
+  // 출제 순서 덱: 섞어 두고 앞에서부터 20개씩. 한 바퀴 돌기 전에는 중복 없음, 새 단어는 남은 순서에 섞어 넣음
   function takeFromDeck(m, n) {
     const M = MODES[m];
     let deck = store.get(M.deckKey, []).filter(k => M.keys.has(k));
@@ -348,7 +409,7 @@
   function newQuiz(m) {
     const M = MODES[m];
     const keys = takeFromDeck(m, Math.min(SET_SIZE, M.words.length));
-    return { items: keys.map(k => ({ key: k, ...M.make(byKey.get(k)), picked: null })), graded: false };
+    return { items: keys.map(k => ({ key: k, ...M.make(byKey.get(k)), picked: null })) };
   }
   function startQuiz() {
     quizzes[mode] = newQuiz(mode);
@@ -356,52 +417,78 @@
     window.scrollTo(0, 0);
   }
 
-  // 빈칸 문장: 채점 전엔 （　）, 채점 후엔 정답을 넣어서 표시
-  function sentenceHtml(it, filled) {
-    const [pre, post] = it.sentence.split('（　）');
-    return esc(pre) + (filled ? `<u class="fill">${esc(it.answer)}</u>` : '<span class="blank">（　　）</span>') + esc(post);
+  /* ── 문제·해설 그리기 (문제 카드와 오답노트가 같이 씀) ── */
+  function blankSentence(s, fill) {
+    const [pre, post] = s.split('（　）');
+    return esc(pre) + (fill != null ? `<u class="fill">${esc(fill)}</u>` : '<span class="blank">（　　）</span>') + esc(post);
   }
-
-  // 파트6 문장: 밑줄 덩어리 앞에 (A)~(D) 표시. 채점 후엔 틀린 곳을 빨간색으로
-  function errorSentenceHtml(it, graded) {
+  function errorSentence(it, done) {
     return it.parts.map(p => {
       if (!p.label) return esc(p.t);
       const body = trimPunct(p.t), tail = p.t.slice(body.length);
-      const cls = graded && p.wrong ? ' bad' : '';
-      return `<span class="ul${cls}"><small>(${p.label})</small><u>${esc(body)}</u></span>${esc(tail)}`;
+      return `<span class="ul${done && p.wrong ? ' bad' : ''}"><small>(${p.label})</small><u>${esc(body)}</u></span>${esc(tail)}`;
     }).join('');
+  }
+  // 문제 본문
+  function questionHtml(it, w, done) {
+    if (it.type === 'error') return `<div class="qsent">${errorSentence(it, done)}</div>`;
+    if (it.type === 'cloze') return `<div class="qsent">${blankSentence(it.sentence, done ? it.answer : null)}</div>`;
+    if (it.type === 'write') return `<div class="qtag">표기</div><div class="qword kana">${esc(w.reading)}</div><div class="qhint">${esc(w.meaning)}</div>`;
+    return `<div class="qtag">읽기</div><div class="qword">${esc(w.word)}</div>`;
+  }
+  const KIND_LABEL = { vocab: '어휘 오류', particle: '조사 오류', conj: '활용 오류' };
+  // 해설
+  function explainHtml(it, w) {
+    const ok = it.picked === it.answer;
+    let body = '';
+    if (it.type === 'error') {
+      body += `<div class="ex-line"><span class="ex-tag">${KIND_LABEL[it.kind] || ''}</span> (${it.answer}) <s>${esc(it.fixFrom)}</s> → <b>${esc(it.fixTo)}</b></div>`;
+      body += `<div class="ex-sent">${esc(it.right)}</div>`;
+    } else if (it.type === 'cloze') {
+      if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
+    } else {
+      if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
+      if (w.focus && w.group) {
+        const g = [...w.group].map(k => `${esc(k)} <small>${esc((window.KANJI[k] || [''])[0])}</small>`).join(' · ');
+        body += `<div class="ex-line ex-group">헷갈리는 한자: ${g}</div>`;
+      }
+    }
+    body += `<div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}${w.note ? `<span class="note">${esc(w.note)}</span>` : ''}</span></div>`;
+    return `<div class="explain ${ok ? 'ok' : 'ng'}"><div class="verdict">${ok ? '정답!' : '오답'}</div>${body}</div>`;
+  }
+  function choicesHtml(it, done) {
+    return `<div class="choices${it.type === 'cloze' ? ' long' : ''}${it.type === 'error' ? ' abcd' : ''}">
+      ${it.choices.map((c, i) => {
+        let cls = '';
+        if (done && c === it.answer) cls = 'ok';
+        else if (done && c === it.picked) cls = 'ng';
+        return `<button data-n="${i}" class="${cls}" ${done ? 'disabled' : ''}>${esc(c)}</button>`;
+      }).join('')}
+    </div>`;
   }
 
   function qCard(it, n) {
-    const quiz = quizzes[mode];
     const w = byKey.get(it.key);
-    const g = quiz.graded;
-    const isOk = it.picked === (it.answerText || it.answer);
-    const body = it.parts
-      ? `<div class="qsent">${errorSentenceHtml(it, g)}</div>`
-      : it.sentence
-      ? `<div class="qsent">${sentenceHtml(it, g)}</div>`
-      : it.type === 'write'
-      ? `<div class="qtag">표기</div><div class="qword kana">${esc(w.reading)}</div><div class="qhint">${esc(w.meaning)}</div>`
-      : `<div class="qtag">읽기</div><div class="qword">${esc(w.word)}</div>`;
-    return `<div class="qcard${g ? (isOk ? ' is-ok' : ' is-ng') : ''}" data-q="${n}">
-      <div class="qtop">
-        <span class="qnum">${n + 1}${g ? `<b class="${isOk ? 'okc' : 'ngc'}">${isOk ? ' ○' : ' ×'}</b>` : ''}</span>
-        <label class="fav"><input type="checkbox" data-fav="${esc(it.key)}" ${fav.has(it.key) ? 'checked' : ''}>즐겨찾기</label>
-      </div>
-      ${body}
-      <div class="choices${it.sentence ? ' long' : ''}${it.parts ? ' abcd' : ''}">
-        ${it.choices.map((c, i) => {
-          let cls = '';
-          if (g && c === (it.answerText || it.answer)) cls = 'ok';
-          else if (g && c === it.picked) cls = 'ng';
-          else if (!g && c === it.picked) cls = 'sel';
-          return `<button data-n="${i}" class="${cls}" ${g ? 'disabled' : ''}>${esc(c)}</button>`;
-        }).join('')}
-      </div>
-      ${g && it.parts ? `<div class="fix">(${it.answer}) <s>${esc(it.wrongWord)}</s> → <b>${esc(it.right)}</b></div>` : ''}
-      ${g ? `<div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>` : ''}
+    const done = it.picked !== null;
+    const isOk = it.picked === it.answer;
+    return `<div class="qcard${done ? (isOk ? ' is-ok' : ' is-ng') : ''}" data-q="${n}">
+      <div class="qtop"><span class="qnum">${n + 1}${done ? `<b class="${isOk ? 'okc' : 'ngc'}">${isOk ? ' ○' : ' ×'}</b>` : ''}</span></div>
+      ${questionHtml(it, w, done)}
+      ${choicesHtml(it, done)}
+      ${done ? explainHtml(it, w) : ''}
     </div>`;
+  }
+
+  function footHtml() {
+    const quiz = quizzes[mode];
+    const total = quiz.items.length;
+    const answered = quiz.items.filter(it => it.picked !== null).length;
+    const ok = quiz.items.filter(it => it.picked === it.answer).length;
+    const size = Math.min(SET_SIZE, MODES[mode].words.length);
+    const summary = answered === total
+      ? `<div class="score">${ok} / ${total}</div><p class="score-sub">${ok < total ? `틀린 ${total - ok}문제는 오답노트 「${MODES[mode].label}」에 들어갔어.` : '전부 맞혔어!'}</p>`
+      : `<p class="prog-line">${answered} / ${total} 풀었어 · 맞은 수 ${ok}</p>`;
+    return `<div id="quizFoot">${summary}<button class="btn primary next" id="startBtn">새 ${size}문제</button></div>`;
   }
 
   function renderQuiz() {
@@ -410,136 +497,78 @@
     const switcher = `<div class="seg-ctl">${Object.entries(MODES).map(([k, v]) =>
       `<button data-qmode="${k}" class="${k === mode ? 'on' : ''}">${v.label}</button>`).join('')}</div>`;
     if (!M.words.length) { el.innerHTML = switcher + '<div class="empty">출제할 단어가 없어.</div>'; return; }
-    // 문제 탭에 들어오면 시작 화면 없이 바로 출제
-    if (!quizzes[mode]) quizzes[mode] = newQuiz(mode);
-    const quiz = quizzes[mode];
-    const size = Math.min(SET_SIZE, M.words.length);
-    const total = quiz.items.length;
-    const answered = quiz.items.filter(it => it.picked !== null).length;
-    let head = '', foot = '';
-    if (quiz.graded) {
-      const ok = quiz.items.filter(it => it.picked === (it.answerText || it.answer)).length;
-      head = `<div class="score">${ok} / ${total}</div><p class="score-sub">${ok < total ? `틀린 ${total - ok}개는 오답노트에 들어갔어.` : '전부 맞혔어!'}</p>`;
-      foot = `<button class="btn primary next" id="startBtn">새 ${size}문제</button>`;
-    } else {
-      foot = `<button class="btn primary next" id="gradeBtn">채점하기 <span class="prog">(${answered} / ${total})</span></button>
-        <button class="btn next2" id="startBtn">새 ${size}문제</button>`;
-    }
-    const guides = { read: '읽기는 한자의 요미가나, 표기는 히라가나에 맞는 한자를 골라.', error: '(A)~(D) 중에서 틀린 부분을 골라.', cloze: '（　）에 들어갈 가장 알맞은 말을 골라.' };
-    const guide = !quiz.graded ? `<p class="hint">${M.sub} — ${guides[mode]}</p>` : '';
-    el.innerHTML = switcher + guide + head + quiz.items.map(qCard).join('') + foot;
+    if (!quizzes[mode]) quizzes[mode] = newQuiz(mode);        // 탭에 들어오면 시작 화면 없이 바로 출제
+    el.innerHTML = switcher + `<p class="hint">${M.sub} — ${M.guide}</p>` + quizzes[mode].items.map(qCard).join('') + footHtml();
   }
 
-  function updateGradeBtn() {
-    const btn = $('gradeBtn');
-    if (!btn) return;
+  function answer(n, choice) {
     const quiz = quizzes[mode];
-    const answered = quiz.items.filter(it => it.picked !== null).length;
-    btn.querySelector('.prog').textContent = `(${answered} / ${quiz.items.length})`;
-    delete btn.dataset.armed;
-  }
-
-  function grade() {
-    const quiz = quizzes[mode];
-    quiz.graded = true;
-    $('toast').style.display = 'none';
-    const now = Date.now();
-    for (const it of quiz.items) {
-      if (it.picked !== (it.answerText || it.answer)) {
-        const prev = wrong[it.key] || { count: 0 };
-        wrong[it.key] = { count: prev.count + 1, last: now };
-      }
-    }
-    saveWrong();
-    renderQuiz();
-    window.scrollTo(0, 0);
+    const it = quiz.items[n];
+    if (it.picked !== null) return;
+    it.picked = choice;
+    if (it.picked !== it.answer) addWrong(PART_OF[mode], it);
+    // 그 문제 카드와 아래 진행 상황만 다시 그림 (스크롤 위치 유지)
+    const card = $('view-quiz').querySelector(`.qcard[data-q="${n}"]`);
+    if (card) card.outerHTML = qCard(it, n);
+    const foot = $('quizFoot');
+    if (foot) foot.outerHTML = footHtml();
   }
 
   $('view-quiz').addEventListener('click', e => {
     const mb = e.target.closest('[data-qmode]');
     if (mb) {
-      if (mb.dataset.qmode !== mode) { mode = mb.dataset.qmode; $('toast').style.display = 'none'; renderQuiz(); window.scrollTo(0, 0); }
+      if (mb.dataset.qmode !== mode) { mode = mb.dataset.qmode; renderQuiz(); window.scrollTo(0, 0); }
       return;
     }
-    const quiz = quizzes[mode];
-    const sb = e.target.closest('#startBtn');
-    if (sb) {
-      const picked = quiz && !quiz.graded && quiz.items.some(it => it.picked !== null);
-      if (picked && !sb.dataset.armed) {
-        sb.dataset.armed = '1';
-        toast('지금 고른 답이 사라져. 한 번 더 누르면 새 문제로 바꿀게.');
-        setTimeout(() => { delete sb.dataset.armed; }, 3000);
-        return;
-      }
-      $('toast').style.display = 'none';
-      startQuiz();
-      return;
-    }
-    const gb = e.target.closest('#gradeBtn');
-    if (gb) {
-      const left = quiz.items.filter(it => it.picked === null).length;
-      if (left && !gb.dataset.armed) {
-        gb.dataset.armed = '1';
-        toast(`아직 ${left}문제 안 골랐어. 한 번 더 누르면 채점할게.`);
-        return;
-      }
-      grade();
-      return;
-    }
+    if (e.target.closest('#startBtn')) { startQuiz(); return; }
     const b = e.target.closest('.choices button');
-    if (b && quiz && !quiz.graded) {
+    if (b && !b.disabled) {
       const n = +b.closest('.qcard').dataset.q;
-      const it = quiz.items[n];
-      it.picked = it.choices[+b.dataset.n];
-      b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b));
-      updateGradeBtn();
+      answer(n, quizzes[mode].items[n].choices[+b.dataset.n]);
     }
   });
-  $('view-quiz').addEventListener('change', e => {
-    const k = e.target.dataset.fav;
-    if (!k) return;
-    if (e.target.checked) fav.add(k); else fav.delete(k);
-    saveFav();
-  });
 
-  /* ───────── 오답노트 ───────── */
-  let noteMode = 'wrong';
+  /* ───────── 오답노트 ─────────
+     파트5·6·7로 나눠서 틀린 문제를 그대로(문제 모양 + 해설) 보관. 같은 단어를 또 틀리면 횟수만 늘고 문제는 최신 것으로.
+     행을 왼쪽으로 밀면 확인 팝업 → OK로 삭제. */
+  let noteMode = 'p5';
+  const NOTE_PARTS = { p5: '파트5', p6: '파트6', p7: '파트7' };
 
-  // 오른쪽 버튼 없이, 왼쪽으로 밀면 뒤에 '삭제'가 드러나고 확인 팝업 → OK로 삭제
-  function noteRow(w) {
-    const k = keyOf(w);
-    const cnt = wrong[k] ? wrong[k].count : 0;
-    return `<li class="swipe" data-key="${esc(k)}">
+  function addWrong(part, it) {
+    const box = wrong[part] || (wrong[part] = {});
+    const prev = box[it.key] || { count: 0 };
+    const q = { ...it };
+    delete q.key;
+    box[it.key] = { count: prev.count + 1, last: Date.now(), q };
+    saveWrong();
+  }
+
+  function noteItemHtml(part, key, rec) {
+    const w = byKey.get(key);
+    const it = rec.q ? { ...rec.q, key } : null;
+    const body = it
+      ? `${questionHtml(it, w, true)}${explainHtml(it, w)}`
+      : `<div class="ans"><span class="word">${rubyHtml(w)}</span><span class="meaning">${esc(w.meaning)}</span></div>`;   // 예전 버전에서 옮겨 온 기록
+    return `<li class="swipe" data-key="${esc(key)}">
       <div class="swipe-bg">삭제</div>
-      <div class="swipe-row">
-        <span class="word">${rubyHtml(w)}</span>
-        <div class="meaning">${esc(w.meaning)}</div>
-        ${cnt ? `<span class="badge">× ${cnt}</span>` : ''}
+      <div class="swipe-row note-card">
+        <div class="note-top"><span class="badge">× ${rec.count}</span></div>
+        ${body}
       </div>
     </li>`;
   }
 
   function renderNote() {
     const el = $('view-note');
-    const wrongList = Object.entries(wrong)
-      .filter(([k]) => byKey.has(k))
-      .sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last)
-      .map(([k]) => byKey.get(k));
-    const favList = words.filter(w => fav.has(keyOf(w)));
-    const list = noteMode === 'wrong' ? wrongList : favList;
+    const list = k => Object.entries(wrong[k] || {}).filter(([key]) => byKey.has(key))
+      .sort((a, b) => b[1].last - a[1].last);
+    const cur = list(noteMode);
     el.innerHTML = `
-      <div class="seg-ctl">
-        <button data-mode="wrong" class="${noteMode === 'wrong' ? 'on' : ''}">틀린 단어 ${wrongList.length}</button>
-        <button data-mode="fav" class="${noteMode === 'fav' ? 'on' : ''}">즐겨찾기 ${favList.length}</button>
-      </div>
-      ${list.length ? `<p class="hint">왼쪽으로 밀면 ${noteMode === 'wrong' ? '오답노트' : '즐겨찾기'}에서 뺄 수 있어.</p><ul>${list.map(w => noteRow(w)).join('')}</ul>`
-        : `<div class="empty">${noteMode === 'wrong' ? '아직 틀린 단어가 없어.' : '즐겨찾기한 단어가 없어.<br>문제 화면에서 ☆ 즐겨찾기에 체크하면 여기 모여.'}</div>`}`;
-  }
-
-  function toggleFav(k, btn) {
-    if (fav.has(k)) fav.delete(k); else fav.add(k);
-    saveFav();
-    if (btn) btn.textContent = fav.has(k) ? '★' : '☆';
+      <div class="seg-ctl">${Object.entries(NOTE_PARTS).map(([k, v]) =>
+        `<button data-mode="${k}" class="${k === noteMode ? 'on' : ''}">${v} ${list(k).length}</button>`).join('')}</div>
+      ${cur.length
+        ? `<p class="hint">최근에 틀린 순. 왼쪽으로 밀면 오답노트에서 뺄 수 있어.</p><ul class="note-list">${cur.map(([k, r]) => noteItemHtml(noteMode, k, r)).join('')}</ul>`
+        : `<div class="empty">${NOTE_PARTS[noteMode]}에서 틀린 문제가 아직 없어.</div>`}`;
   }
 
   $('view-note').addEventListener('click', e => {
@@ -548,8 +577,8 @@
   });
 
   // 왼쪽 스와이프 (Pointer Events: 아이폰 사파리·안드로이드·PC 공통)
-  const SWIPE_OPEN = 80;    // 이만큼 밀면 삭제 확인
-  let sw = null;            // { li, row, x0, y0, dx, dir }
+  const SWIPE_OPEN = 80;
+  let sw = null;
   const view = $('view-note');
   view.addEventListener('pointerdown', e => {
     const li = e.target.closest('li.swipe');
@@ -586,17 +615,14 @@
   view.addEventListener('pointercancel', endSwipe);
 
   function askDelete(li) {
-    const w = byKey.get(li.dataset.key);
-    const where = noteMode === 'wrong' ? '오답노트' : '즐겨찾기';
-    confirmBox(`「${w ? w.word : ''}」를 ${where}에서 삭제할까?`, ok => {
+    const k = li.dataset.key, w = byKey.get(k);
+    confirmBox(`「${w ? w.word : ''}」 문제를 오답노트 ${NOTE_PARTS[noteMode]}에서 삭제할까?`, ok => {
       if (ok) {
-        const k = li.dataset.key;
-        if (noteMode === 'wrong') { delete wrong[k]; saveWrong(); }
-        else { fav.delete(k); saveFav(); }
+        if (wrong[noteMode]) delete wrong[noteMode][k];
+        saveWrong();
         renderNote();
       } else {
-        const row = li.querySelector('.swipe-row');
-        row.style.transform = '';
+        li.querySelector('.swipe-row').style.transform = '';
         li.classList.remove('armed');
       }
     });

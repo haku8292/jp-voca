@@ -124,6 +124,27 @@
   .qsent .ul.bad u { color: var(--ng); text-decoration-color: var(--ng); }
   .choices.abcd { grid-template-columns: repeat(4, 1fr); }
   .choices.abcd button { font-size: 18px; font-weight: 700; padding: 12px 0; text-align: center; }
+  /* 해설 (보기 바로 아래) */
+  .explain { margin-top: 12px; padding: 12px; border-radius: 10px; background: #12171d; border: 1px solid var(--line); }
+  .explain.ok { border-color: rgba(79,155,232,.5); }
+  .explain.ng { border-color: rgba(224,90,90,.5); }
+  .explain .verdict { font-weight: 700; margin-bottom: 6px; }
+  .explain.ok .verdict { color: var(--ok); }
+  .explain.ng .verdict { color: var(--ng); }
+  .ex-line { font-size: 15px; margin: 4px 0; line-height: 1.6; }
+  .ex-line s { color: var(--ng); }
+  .ex-line b { color: var(--ok); }
+  .ex-tag { display: inline-block; font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; margin-right: 4px; }
+  .ex-sent { font-size: 15px; color: var(--sub); margin: 4px 0 6px; line-height: 1.6; }
+  .ex-group small { color: var(--sub); font-size: 12px; }
+  .explain .ans { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; }
+  .prog-line { text-align: center; color: var(--sub); margin: 20px 0 0; }
+  /* 오답노트 카드 */
+  ul.note-list li.swipe { border: 1px solid var(--line); border-radius: 12px; margin-top: 12px; }
+  .swipe-row.note-card { display: block; padding: 10px 12px 12px; }
+  .note-top { display: flex; justify-content: flex-end; }
+  .note-card .qword { font-size: 30px; padding: 4px 0 6px; }
+  .note-card .qsent { font-size: 17px; padding: 4px 0 6px; }
   .qcard .fix { margin-top: 10px; font-size: 16px; }
   .qcard .fix s { color: var(--ng); }
   .qcard .fix b { color: var(--ok); }
@@ -202,11 +223,11 @@
 </main>
 
 <div class="toast" id="toast"></div>
-<div class="ver" id="ver" aria-hidden="true">v1.5</div>
+<div class="ver" id="ver" aria-hidden="true">v1.6</div>
 
-<script src="words.js?v=17"></script>
-<script src="kanji.js?v=17"></script>
-<script src="cloze.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="words.js?v=18"></script>
+<script src="kanji.js?v=18"></script>
+<script src="cloze.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

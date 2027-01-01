@@ -4,8 +4,16 @@ import json, re, sys
 CHUNK = re.compile(r'.+?(?:から|まで|ので|のに|ても|では|には|とは|より|て|で|は|が|を|に|と|も|へ|の|、|。)[、。]*|.+$')
 def spots(sent):
     pre, post = sent.split('（　）')
-    post = re.sub(r'^[、。]+', '', post)
-    parts = CHUNK.findall(pre) + CHUNK.findall(post)
+    post = re.sub(r'^[をがにではもへの]*[、。]*', '', post)
+    def chunks(x):
+        out = []
+        for c in CHUNK.findall(x):
+            if not c: continue
+            m = re.match(r'^([をがにではもへの])(.+)$', c)
+            if out and m: out[-1] += m.group(1); out.append(m.group(2))
+            else: out.append(c)
+        return out
+    parts = chunks(pre) + chunks(post)
     return [x for x in parts if len(re.sub(r'[、。]+$', '', x)) >= 2]
 
 words_js, src, out = sys.argv[1], sys.argv[2], sys.argv[3]
