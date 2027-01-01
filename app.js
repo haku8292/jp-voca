@@ -382,12 +382,11 @@
 
   const MODES = {
     read: {
-      label: '파트5', sub: '정답찾기 · 한자 읽기·표기',
+      label: '파트5', sub: '정답찾기 · 한자 읽기',
       guide: '읽기는 한자의 요미가나, 표기는 히라가나에 맞는 한자를 골라.',
       words: words.filter(w => !CLOZE_CATS.has(w.category) && hasKanjiReading(w)),
       deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
-      make(w) {                                                  // 주의해야 할 한자는 절반은 표기 문제로
-        if (canWrite(w) && Math.random() < 0.5) return makeWrite(w);
+      make(w) {                                                  // 읽기 문제만 (표기 문제는 뜻을 보면 한국 한자로 풀려서 뺌)
         return { type: 'read', answer: w.reading, choices: makeChoices(w) };
       }
     },
