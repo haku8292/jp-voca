@@ -565,7 +565,7 @@
     const cur = list(noteMode);
     el.innerHTML = `
       <div class="seg-ctl">${Object.entries(NOTE_PARTS).map(([k, v]) =>
-        `<button data-mode="${k}" class="${k === noteMode ? 'on' : ''}">${v} ${list(k).length}</button>`).join('')}</div>
+        `<button data-mode="${k}" class="${k === noteMode ? 'on' : ''}">${v}<span class="cnt">${list(k).length}</span></button>`).join('')}</div>
       ${cur.length
         ? `<p class="hint">최근에 틀린 순. 왼쪽으로 밀면 오답노트에서 뺄 수 있어.</p><ul class="note-list">${cur.map(([k, r]) => noteItemHtml(noteMode, k, r)).join('')}</ul>`
         : `<div class="empty">${NOTE_PARTS[noteMode]}에서 틀린 문제가 아직 없어.</div>`}`;

@@ -162,6 +162,13 @@
     border-radius: 10px; padding: 10px; font-size: 14px; cursor: pointer;
   }
   .seg-ctl button.on { color: #111; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  /* 오답노트 파트 버튼의 문제 수: 이름과 떨어진 작은 동그라미 (「파트5 0」이 「파트50」처럼 안 보이게) */
+  .seg-ctl .cnt {
+    display: inline-block; min-width: 20px; margin-left: 6px; padding: 1px 6px; border-radius: 10px;
+    font-size: 12px; font-weight: 700; line-height: 16px; vertical-align: 1px;
+    background: rgba(255,255,255,.12); color: var(--text);
+  }
+  .seg-ctl button.on .cnt { background: rgba(0,0,0,.25); color: #111; }
   .badge { color: var(--ng); font-size: 12px; white-space: nowrap; }
   .icon-btn { background: none; border: 0; color: var(--sub); font-size: 18px; padding: 6px; cursor: pointer; flex: none; }
   .star-btn { color: var(--star); }
@@ -223,11 +230,11 @@
 </main>
 
 <div class="toast" id="toast"></div>
-<div class="ver" id="ver" aria-hidden="true">v1.6</div>
+<div class="ver" id="ver" aria-hidden="true">v1.7</div>
 
-<script src="words.js?v=18"></script>
-<script src="kanji.js?v=18"></script>
-<script src="cloze.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="words.js?v=19"></script>
+<script src="kanji.js?v=19"></script>
+<script src="cloze.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
