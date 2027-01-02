@@ -85,10 +85,15 @@
     if (!words.length) { el.innerHTML = '<div class="empty">단어 데이터를 불러오지 못했어.</div>'; return; }
     const groups = new Map();
     words.forEach(w => {
-      const c = w.category || '기타';
-      if (!groups.has(c)) groups.set(c, []);
-      groups.get(c).push(w);
+      for (const c of [w.category || '기타', ...(w.also || [])]) {   // also: 다른 카테고리에도 같이 보이기
+        if (!groups.has(c)) groups.set(c, []);
+        groups.get(c).push(w);
+      }
     });
+    if (groups.has('문형')) {                                          // 교재(시험에 자주 출제되는 문형 30) 순서대로
+      const ORDER = ['いかんによらず','かたがた','ずにはすまない','であれ','ではあるまいし','てやまない','と相まって','とあって','といえども','といえば','ときたら','としても','とみえて','ないではおかない','ないものでもない','にあたらない','にかたくない','にこたえて','にたえない','にひきかえ','はおろか','もさることながら','ようにも','を皮切りに','を禁じえない','をはじめとして','をもとにして','をものともせず','を余儀なくされる','んがために'];
+      groups.get('문형').sort((a, b) => ORDER.indexOf(a.word) - ORDER.indexOf(b.word));
+    }
     let html = '';
     for (const [cat, ws] of groups) {
       const open = openCats.has(cat);
@@ -127,7 +132,7 @@
     // 카테고리 머리의 외운 개수 갱신
     const ul = e.target.closest('ul.grp'), head = ul && ul.previousElementSibling;
     if (head) {
-      const ws = words.filter(w => (w.category || '기타') === head.dataset.cat);
+      const ws = words.filter(w => (w.category || '기타') === head.dataset.cat || (w.also || []).includes(head.dataset.cat));
       const done = ws.filter(w => checked.has(keyOf(w))).length;
       head.querySelector('span').textContent = (done ? done + ' / ' : '') + ws.length;
     }
