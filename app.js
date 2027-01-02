@@ -414,7 +414,7 @@
     read: {
       label: '파트5', sub: '정답찾기 · 읽기·표기·같은 의미',
       guide: '읽기는 한자의 요미가나, 표기는 히라가나에 맞는 한자를 골라.',
-      words: words.filter(w => SAME[w.word] || USAGE[w.word] || (!CLOZE_CATS.has(w.category) && hasKanjiReading(w))),
+      words: words.filter(w => SAME[w.word] || USAGE[w.word] || (P5[w.word] && !CLOZE_CATS.has(w.category) && hasKanjiReading(w))),
       deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
       make(w) {
         if (USAGE[w.word]) return makeUsage(w);
