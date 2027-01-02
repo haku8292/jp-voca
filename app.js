@@ -259,6 +259,27 @@
   const CLOZE = window.CLOZE || {};
   const SAME = window.SAME || {};
   const P5 = window.P5 || {};
+  const USAGE = window.USAGE || {};    // 파트5 용법 문제: { 표현: { 용법: [예문{밑줄}] } }
+  const USAGE_NEAR = window.USAGE_NEAR || {};
+  const ulHtml = x => esc(x).replace(/\{([^}]*)\}/, '<u>$1</u>');
+  // 밑줄 친 말과 같은 용법으로 쓰인 문장 고르기 (JPT 파트5 116~119번 유형)
+  function makeUsage(w) {
+    const m = USAGE[w.word], labs = Object.keys(m);
+    const lab = labs[Math.floor(Math.random() * labs.length)];
+    const [target, right] = shuffle(m[lab].slice());
+    const near = new Set((USAGE_NEAR[w.word] || []).filter(g => g.includes(lab)).flat());
+    const others = shuffle(labs.filter(l => l !== lab && !near.has(l)));
+    const wrongs = [], labels = { [right]: lab };
+    // 다른 용법에서 한 문장씩 (용법이 3개가 안 되면 같은 용법에서 다른 문장으로 채움)
+    for (let i = 0; wrongs.length < 3 && i < 12; i++) {
+      const l = others[i % others.length];
+      const cand = m[l].filter(x => !wrongs.includes(x));
+      if (!cand.length) continue;
+      const x = cand[Math.floor(Math.random() * cand.length)];
+      wrongs.push(x); labels[x] = l;
+    }
+    return { type: 'usage', sentence: target, targetLabel: lab, answer: right, choices: shuffle([right, ...wrongs]), labels };
+  }
   const P6Q = window.P6Q || {};        // 파트6 직접 작성 문제(JPT형)
   const P7 = window.P7 || {};          // 파트7 직접 작성 문제(JPT형)          // 파트5 예문(밑줄) + 표기 오답      // 파트5 같은 의미 찾기
   const PART_OF = { read: 'p5', error: 'p6', cloze: 'p7' };
@@ -388,9 +409,10 @@
     read: {
       label: '파트5', sub: '정답찾기 · 읽기·표기·같은 의미',
       guide: '읽기는 한자의 요미가나, 표기는 히라가나에 맞는 한자를 골라.',
-      words: words.filter(w => SAME[w.word] || (!CLOZE_CATS.has(w.category) && hasKanjiReading(w))),
+      words: words.filter(w => SAME[w.word] || USAGE[w.word] || (!CLOZE_CATS.has(w.category) && hasKanjiReading(w))),
       deckKey: 'jpvoca.deck.v1', seenKey: 'jpvoca.seen.v1',
       make(w) {
+        if (USAGE[w.word]) return makeUsage(w);
         const sm = SAME[w.word];                                 // 같은 의미 표현: 밑줄 친 부분과 뜻이 같은 것 고르기
         if (sm) return { type: 'same', answer: sm.a, choices: shuffle([sm.a, ...sm.d]), sentence: sm.s };                                                  // 읽기 문제만 (표기 문제는 뜻을 보면 한국 한자로 풀려서 뺌)
         // JPT처럼 예문 속 밑줄: 한자 → 읽기 고르기, 또는 히라가나 → 한자 고르기(뜻은 안 보여 줌)
@@ -481,6 +503,7 @@
   function questionHtml(it, w, done) {
     if (it.type === 'error') return `<div class="qsent">${errorSentence(it, done)}</div>`;
     if (it.type === 'cloze') return `<div class="qsent">${blankSentence(it.sentence, done ? it.answer : null)}</div>`;
+    if (it.type === 'usage') return `<div class="qtag">용법</div><div class="qsent">${ulHtml(it.sentence)}</div>`;
     if (it.type === 'same') return `<div class="qtag">같은 의미</div><div class="qsent">${esc(it.sentence).replace(/\{([^}]*)\}/, '<u>$1</u>')}</div>`;
     if (it.sentence && (it.type === 'read' || it.type === 'write')) {
       const shown = it.type === 'write' ? w.reading : w.word;
@@ -497,6 +520,10 @@
     if (it.type === 'error') {
       body += `<div class="ex-line"><span class="ex-tag">${esc(it.kindLabel || KIND_LABEL[it.kind] || '')}</span> (${it.answer}) <s>${esc(it.fixFrom)}</s> → <b>${esc(it.fixTo)}</b></div>`;
       body += `<div class="ex-sent">${esc(it.right)}</div>`;
+    } else if (it.type === 'usage') {
+      body += `<div class="ex-line"><span class="ex-tag">밑줄</span> ${esc(it.targetLabel)}</div>`;
+      body += it.choices.map(c => `<div class="ex-line${c === it.answer ? ' ex-right' : ''}">${c === it.answer ? '○' : '・'} ${ulHtml(c)} <small>— ${esc(it.labels[c] || '')}</small></div>`).join('');
+      return `<div class="explain ${ok ? 'ok' : 'ng'}"><div class="verdict">${ok ? '정답!' : '오답'}</div>${body}</div>`;
     } else if (it.type === 'same') {
       if (!ok && it.picked) body += `<div class="ex-line">고른 답 <s>${esc(it.picked)}</s> → 정답 <b>${esc(it.answer)}</b></div>`;
       body += `<div class="ex-sent">${esc(it.sentence.replace(/\{[^}]*\}/, it.answer))}</div>`;
@@ -514,12 +541,12 @@
     return `<div class="explain ${ok ? 'ok' : 'ng'}"><div class="verdict">${ok ? '정답!' : '오답'}</div>${body}</div>`;
   }
   function choicesHtml(it, done) {
-    return `<div class="choices${it.type === 'cloze' || it.type === 'same' ? ' long' : ''}${it.type === 'error' ? ' abcd' : ''}">
+    return `<div class="choices${it.type === 'cloze' || it.type === 'same' ? ' long' : ''}${it.type === 'usage' ? ' long rows' : ''}${it.type === 'error' ? ' abcd' : ''}">
       ${it.choices.map((c, i) => {
         let cls = '';
         if (done && c === it.answer) cls = 'ok';
         else if (done && c === it.picked) cls = 'ng';
-        return `<button data-n="${i}" class="${cls}" ${done ? 'disabled' : ''}>${esc(c)}</button>`;
+        return `<button data-n="${i}" class="${cls}" ${done ? 'disabled' : ''}>${it.type === 'usage' ? ulHtml(c) : esc(c)}</button>`;
       }).join('')}
     </div>`;
   }
