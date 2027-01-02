@@ -40,7 +40,28 @@
     flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
     color: var(--sub); font-size: 15px; padding: 10px 0; cursor: pointer;
   }
+  .tabs button.icon { flex: 0 0 56px; display: flex; align-items: center; justify-content: center; }
   .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 700; }
+  /* ───────── 검색 ───────── */
+  .search-box { width: 100%; box-sizing: border-box; margin-top: 14px; padding: 12px 14px; font-size: 17px;
+    background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 12px; outline: none; }
+  .search-box:focus { border-color: var(--accent); }
+  .qkana { color: var(--sub); font-size: 14px; min-height: 20px; margin: 6px 2px 0; }
+  .cands { list-style: none; margin: 6px 0 0; padding: 0; }
+  .cands li { display: flex; align-items: baseline; gap: 10px; padding: 11px 6px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .cands li .w { font-size: 18px; white-space: nowrap; }
+  .cands li .r { color: var(--sub); font-size: 13px; white-space: nowrap; }
+  .cands li .m { color: var(--sub); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: right; }
+  .cands li .mine { color: var(--accent); font-size: 11px; border: 1px solid var(--accent); border-radius: 5px; padding: 0 4px; }
+  .dcard { margin-top: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .dcard .dw { font-size: 28px; }
+  .dcard .dr { color: var(--sub); font-size: 15px; margin-top: 2px; }
+  .dcard .dm { margin-top: 12px; font-size: 16px; line-height: 1.6; }
+  .dcard .dm ol { margin: 0; padding-left: 20px; }
+  .dcard .dsub { color: var(--sub); font-size: 13px; margin-top: 10px; }
+  .dcard .naver { display: block; margin-top: 14px; text-align: center; padding: 11px; border-radius: 10px;
+    background: #03c75a; color: #fff; font-weight: 700; text-decoration: none; }
+  .dcard .src { color: var(--sub); font-size: 11px; margin-top: 10px; }
   button.btn {
     background: var(--card); color: var(--text);
     border: 1px solid var(--line); border-radius: 12px;
@@ -225,6 +246,7 @@
   </div>
   <nav class="tabs">
     <button data-tab="list" class="on">단어장</button>
+    <button data-tab="search" class="icon" aria-label="검색"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
     <button data-tab="quiz">문제</button>
     <button data-tab="note">오답노트</button>
   </nav>
@@ -232,20 +254,26 @@
 
 <main>
   <section class="view on" id="view-list"></section>
+  <section class="view" id="view-search">
+    <input id="q" class="search-box" type="search" placeholder="yomigana (예: kakine)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div id="qkana" class="qkana"></div>
+    <ul id="cands" class="cands"></ul>
+    <div id="detail"></div>
+  </section>
   <section class="view" id="view-quiz"></section>
   <section class="view" id="view-note"></section>
 </main>
 
 <div class="toast" id="toast"></div>
-<div class="ver" id="ver" aria-hidden="true">v2.4</div>
+<div class="ver" id="ver" aria-hidden="true">v2.5</div>
 
-<script src="words.js?v=26"></script>
-<script src="kanji.js?v=26"></script>
-<script src="cloze.js?v=26"></script>
-<script src="same.js?v=26"></script>
-<script src="p5.js?v=26"></script>
-<script src="p67.js?v=26"></script>
-<script src="usage.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="words.js?v=27"></script>
+<script src="kanji.js?v=27"></script>
+<script src="cloze.js?v=27"></script>
+<script src="same.js?v=27"></script>
+<script src="p5.js?v=27"></script>
+<script src="p67.js?v=27"></script>
+<script src="usage.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

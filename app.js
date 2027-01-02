@@ -787,9 +787,126 @@
   }
 
   /* ───────── 시작 ───────── */
+  /* ───────── 검색 ─────────
+     로마자(요미가나)·히라가나·가타카나·한자로 입력 → 후보(내 단어장 먼저, 그다음 JMdict) → 누르면 설명 + 네이버 사전 링크 */
+  const ROMA = {
+    a:'あ',i:'い',u:'う',e:'え',o:'お',ka:'か',ki:'き',ku:'く',ke:'け',ko:'こ',ga:'が',gi:'ぎ',gu:'ぐ',ge:'げ',go:'ご',
+    sa:'さ',si:'し',shi:'し',su:'す',se:'せ',so:'そ',za:'ざ',zi:'じ',ji:'じ',zu:'ず',ze:'ぜ',zo:'ぞ',
+    ta:'た',ti:'ち',chi:'ち',tu:'つ',tsu:'つ',te:'て',to:'と',da:'だ',di:'ぢ',du:'づ',de:'で',do:'ど',
+    na:'な',ni:'に',nu:'ぬ',ne:'ね',no:'の',ha:'は',hi:'ひ',hu:'ふ',fu:'ふ',he:'へ',ho:'ほ',
+    ba:'ば',bi:'び',bu:'ぶ',be:'べ',bo:'ぼ',pa:'ぱ',pi:'ぴ',pu:'ぷ',pe:'ぺ',po:'ぽ',
+    ma:'ま',mi:'み',mu:'む',me:'め',mo:'も',ya:'や',yu:'ゆ',yo:'よ',ra:'ら',ri:'り',ru:'る',re:'れ',ro:'ろ',
+    la:'ら',li:'り',lu:'る',le:'れ',lo:'ろ',wa:'わ',wo:'を',"n'":'ん',
+    kya:'きゃ',kyu:'きゅ',kyo:'きょ',gya:'ぎゃ',gyu:'ぎゅ',gyo:'ぎょ',sha:'しゃ',shu:'しゅ',sho:'しょ',she:'しぇ',
+    sya:'しゃ',syu:'しゅ',syo:'しょ',ja:'じゃ',ju:'じゅ',jo:'じょ',je:'じぇ',jya:'じゃ',jyu:'じゅ',jyo:'じょ',zya:'じゃ',zyu:'じゅ',zyo:'じょ',
+    cha:'ちゃ',chu:'ちゅ',cho:'ちょ',che:'ちぇ',tya:'ちゃ',tyu:'ちゅ',tyo:'ちょ',nya:'にゃ',nyu:'にゅ',nyo:'にょ',
+    hya:'ひゃ',hyu:'ひゅ',hyo:'ひょ',bya:'びゃ',byu:'びゅ',byo:'びょ',pya:'ぴゃ',pyu:'ぴゅ',pyo:'ぴょ',
+    mya:'みゃ',myu:'みゅ',myo:'みょ',rya:'りゃ',ryu:'りゅ',ryo:'りょ',fa:'ふぁ',fi:'ふぃ',fe:'ふぇ',fo:'ふぉ',
+    thi:'てぃ',dhi:'でぃ',xtu:'っ',ltu:'っ',xya:'ゃ',xyu:'ゅ',xyo:'ょ','-':'ー'
+  };
+  // 로마자 → 히라가나. 끝에 남은 자음(입력 중)은 rest로 돌려줌
+  function toKana(src) {
+    const s = src.toLowerCase();
+    let out = '', i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (c === 'n' && s[i + 1] === 'n') { out += 'ん'; i += 'aiueoy'.includes(s[i + 2] || 'x') ? 1 : 2; continue; }   // onna→おんな, konn→こん
+      if (c === 'n' && (i + 1 === s.length ? false : !'aiueoy\''.includes(s[i + 1]))) { out += 'ん'; i++; continue; }
+      if (c === s[i + 1] && /[bcdfghjkmpqrstvwxyz]/.test(c)) { out += 'っ'; i++; continue; }
+      let hit = false;
+      for (let L = 3; L >= 1; L--) {
+        const k = s.slice(i, i + L);
+        if (ROMA[k]) { out += ROMA[k]; i += L; hit = true; break; }
+      }
+      if (hit) continue;
+      if (c === 'n' && i + 1 === s.length) { out += 'ん'; i++; continue; }   // 끝의 n은 ん으로
+      if (/[a-z]/.test(c)) return { kana: out, rest: s.slice(i) };   // 아직 입력 중인 자음
+      out += c; i++;
+    }
+    return { kana: out, rest: '' };
+  }
+  const hira = x => x.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+
+  let dictReady = null;
+  function loadDict() {
+    if (!dictReady) dictReady = new Promise(res => {
+      const sc = document.createElement('script');
+      sc.src = 'dict.js?v=27'; sc.onload = () => res(window.DICT || []); sc.onerror = () => res([]);
+      document.head.appendChild(sc);
+    });
+    return dictReady;
+  }
+  let dictRows = [], dictIdx = null;
+  function search(raw) {
+    const q = raw.trim();
+    if (!q) return [];
+    const { kana } = /[a-z]/i.test(q) ? toKana(q) : { kana: q };
+    const key = hira(kana), text = q;
+    const out = [], seen = new Set();
+    const score = (r, w) => (hira(r) === key || w === text ? 0 : 1) * 100 + r.length;
+    // 내 단어장
+    for (const w of words) {
+      const r = hira(w.reading);
+      if ((key && r.startsWith(key)) || w.word.startsWith(text)) {
+        out.push({ mine: true, w, word: w.word, reading: w.reading, mean: w.meaning, s: score(w.reading, w.word) - 1000 });
+        seen.add(w.word + '|' + w.reading);
+      }
+    }
+    // JMdict
+    for (const [kj, r, m] of dictRows) {
+      const forms = kj ? kj.split(',') : [r];
+      const hr = hira(r);
+      if ((key && hr.startsWith(key)) || forms.some(f => f.startsWith(text))) {
+        const word = forms[0];
+        if (seen.has(word + '|' + r)) continue;
+        out.push({ mine: false, word, forms, reading: r, mean: m, s: score(r, word) });
+        if (out.length > 400) break;
+      }
+    }
+    return out.sort((a, b) => a.s - b.s).slice(0, 40);
+  }
+  let cands = [];
+  function renderCands() {
+    const q = $('q').value;
+    const t = /[a-z]/i.test(q) ? toKana(q) : null;
+    $('qkana').textContent = t ? t.kana + (t.rest || '') : '';
+    cands = search(q);
+    $('cands').innerHTML = cands.map((c, i) => `<li data-i="${i}"><span class="w">${esc(c.word)}</span><span class="r">${c.word !== c.reading ? esc(c.reading) : ''}</span>${c.mine ? '<span class="mine">단어장</span>' : ''}<span class="m">${esc(c.mean.split(' / ')[0])}</span></li>`).join('')
+      || (q.trim() ? '<li class="none">찾는 단어가 없어.</li>' : '');
+    $('detail').innerHTML = '';
+  }
+  function showDetail(c) {
+    const naver = 'https://ja.dict.naver.com/#/search?query=' + encodeURIComponent(c.word);
+    let body;
+    if (c.mine) {
+      const w = c.w;
+      body = `<div class="dw">${rubyHtml(w)}</div>
+        <div class="dm">${esc(w.meaning)}</div>
+        ${w.note ? `<div class="dsub">${esc(w.note)}</div>` : ''}
+        <div class="dsub">단어장 · ${esc(w.category)}${w.page ? ` · ${w.page}쪽` : ''}</div>`;
+    } else {
+      const senses = c.mean.split(' / ');
+      body = `<div class="dw">${esc(c.word)}</div><div class="dr">${esc(c.reading)}${c.forms && c.forms.length > 1 ? ` · ${esc(c.forms.slice(1).join(', '))}` : ''}</div>
+        <div class="dm">${senses.length > 1 ? `<ol>${senses.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : esc(senses[0])}</div>
+        <div class="src">JMdict 영어 뜻 (CC BY-SA)</div>`;
+    }
+    $('cands').innerHTML = '';
+    $('detail').innerHTML = `<div class="dcard">${body}<a class="naver" href="${naver}" target="_blank" rel="noopener">네이버 사전에서 보기</a></div>`;
+  }
+  $('q').addEventListener('input', renderCands);
+  $('cands').addEventListener('click', e => {
+    const li = e.target.closest('li[data-i]');
+    if (li) { $('q').blur(); showDetail(cands[+li.dataset.i]); }
+  });
+  document.querySelector('.tabs').addEventListener('click', e => {
+    if (!e.target.closest('button[data-tab="search"]')) return;
+    loadDict().then(rows => { dictRows = rows; if ($('q').value) renderCands(); });
+    setTimeout(() => $('q').focus(), 50);
+  });
+
   renderList();
   // 문제는 문제 탭에 처음 들어올 때 만듦 (앱만 열어도 덱이 줄지 않게)
 
   // 테스트용
-  window.__jpvoca = { makeChoices, words, MODES };
+  window.__jpvoca = { toKana, search, makeChoices, words, MODES };
 })();
